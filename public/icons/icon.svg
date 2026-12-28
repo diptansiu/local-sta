@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B111A" />
+      <stop offset="100%" stop-color="#07090D" />
+    </linearGradient>
+    <linearGradient id="cyanFace" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#0891B2" />
+    </linearGradient>
+    <linearGradient id="violetFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="rgba(34,211,238,0.22)" stroke-width="4" />
+  <!-- Isometric CAD cube with precision wireframe -->
+  <g transform="translate(256,256)">
+    <!-- Top face -->
+    <polygon points="0,-136 122,-68 0,0 -122,-68" fill="url(#cyanFace)" fill-opacity="0.92" stroke="#67E8F9" stroke-width="6" stroke-linejoin="round" />
+    <!-- Left face -->
+    <polygon points="-122,-68 0,0 0,136 -122,68" fill="#132232" stroke="#22D3EE" stroke-width="6" stroke-linejoin="round" />
+    <!-- Right face -->
+    <polygon points="122,-68 0,0 0,136 122,68" fill="url(#violetFace)" fill-opacity="0.72" stroke="#A78BFA" stroke-width="6" stroke-linejoin="round" />
+    <!-- Inner mesh facet lines -->
+    <line x1="-122" y1="-68" x2="122" y2="-68" stroke="rgba(255,255,255,0.22)" stroke-width="3" />
+    <line x1="0" y1="-136" x2="0" y2="0" stroke="rgba(255,255,255,0.22)" stroke-width="3" />
+    <line x1="-122" y1="68" x2="0" y2="0" stroke="rgba(34,211,238,0.45)" stroke-width="3" />
+    <line x1="122" y1="68" x2="0" y2="0" stroke="rgba(167,139,250,0.45)" stroke-width="3" />
+    <!-- Center origin dot -->
+    <circle cx="0" cy="0" r="10" fill="#F8FAFC" />
+  </g>
+</svg>
