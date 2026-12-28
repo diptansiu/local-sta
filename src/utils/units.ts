@@ -2,36 +2,55 @@ import type { UnitSystem } from '../types/cad';
 
 export const MM_PER_INCH = 25.4;
 
+export const UNIT_MM_FACTOR: Record<UnitSystem, number> = {
+  mm: 1,
+  cm: 10,
+  m: 1000,
+  in: MM_PER_INCH,
+};
+
+export const UNIT_OPTIONS: UnitSystem[] = ['mm', 'cm', 'm', 'in'];
+
+export const UNIT_LABELS: Record<UnitSystem, string> = {
+  mm: 'Millimeters (mm)',
+  cm: 'Centimeters (cm)',
+  m: 'Meters (m)',
+  in: 'Inches (in)',
+};
+
 export function mmToDisplay(valueMm: number, units: UnitSystem): number {
-  return units === 'in' ? valueMm / MM_PER_INCH : valueMm;
+  return valueMm / UNIT_MM_FACTOR[units];
 }
 
 export function displayToMm(valueDisplay: number, units: UnitSystem): number {
-  return units === 'in' ? valueDisplay * MM_PER_INCH : valueDisplay;
+  return valueDisplay * UNIT_MM_FACTOR[units];
 }
 
 export function formatLength(valueMm: number, units: UnitSystem, decimals?: number): string {
   const converted = mmToDisplay(valueMm, units);
-  const d = decimals ?? (units === 'in' ? 3 : 2);
+  const d = decimals ?? (units === 'm' ? 4 : units === 'in' ? 3 : 2);
   return `${converted.toFixed(d)} ${units}`;
 }
 
 export function formatArea(areaMm2: number, units: UnitSystem): string {
-  if (units === 'in') {
-    return `${(areaMm2 / (MM_PER_INCH * MM_PER_INCH)).toFixed(3)} in²`;
-  }
-  return `${areaMm2.toFixed(1)} mm²`;
+  const f = UNIT_MM_FACTOR[units];
+  const converted = areaMm2 / (f * f);
+  const d = units === 'm' ? 5 : units === 'in' ? 3 : units === 'cm' ? 2 : 1;
+  return `${converted.toFixed(d)} ${units}²`;
 }
 
 export function formatVolume(volMm3: number, units: UnitSystem): string {
   const absVol = Math.abs(volMm3);
-  if (units === 'in') {
-    return `${(absVol / Math.pow(MM_PER_INCH, 3)).toFixed(3)} in³`;
+  if (units === 'mm') {
+    if (absVol >= 1000) {
+      return `${(absVol / 1000).toFixed(2)} cm³`;
+    }
+    return `${absVol.toFixed(1)} mm³`;
   }
-  if (absVol >= 1000) {
-    return `${(absVol / 1000).toFixed(2)} cm³`;
-  }
-  return `${absVol.toFixed(1)} mm³`;
+  const f = UNIT_MM_FACTOR[units];
+  const converted = absVol / (f * f * f);
+  const d = units === 'm' ? 6 : 3;
+  return `${converted.toFixed(d)} ${units}³`;
 }
 
 export function formatBytes(bytes: number): string {

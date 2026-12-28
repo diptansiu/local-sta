@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Maximize2, Ruler, AlertTriangle } from 'lucide-react';
+import { RotateCcw, Maximize2, Ruler, AlertTriangle, Expand, Shrink } from 'lucide-react';
 import { SceneManager } from '../../engine/SceneManager';
 import type {
   CameraPreset,
@@ -11,6 +11,7 @@ import type {
   ThemeMode,
   TransformTool,
   Vec3,
+  ViewportQuality,
 } from '../../types/cad';
 import { formatLength } from '../../utils/units';
 
@@ -21,6 +22,7 @@ interface Viewport3DProps {
   transformTool: TransformTool;
   projection: CameraProjection;
   theme: ThemeMode;
+  viewportQuality?: ViewportQuality;
   measureMode: boolean;
   measurement: MeasurementResult | null;
   pendingMeasurePoint: Vec3 | null;
@@ -42,6 +44,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   transformTool,
   projection,
   theme,
+  viewportQuality = 'auto',
   measureMode,
   measurement,
   pendingMeasurePoint,
@@ -58,6 +61,47 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(document.fullscreenEnabled || (document as unknown as { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const doc = document as unknown as { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (!canFullscreen) return;
+    try {
+      const doc = document as unknown as {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      } else {
+        const el = document.documentElement as unknown as {
+          requestFullscreen?: () => Promise<void>;
+          webkitRequestFullscreen?: () => Promise<void>;
+        };
+        if (el.requestFullscreen) await el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Browser declined fullscreen; do not claim success
+      setIsFullscreen(false);
+    }
+  };
 
   // Store latest callbacks in refs so WebGLRenderer never tears down on state changes
   const callbacksRef = useRef({
@@ -136,6 +180,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   }, [theme, sceneManagerRef]);
 
   useEffect(() => {
+    sceneManagerRef.current?.setViewportQuality(viewportQuality);
+  }, [viewportQuality, sceneManagerRef]);
+
+  useEffect(() => {
     sceneManagerRef.current?.setMeasureMode(measureMode);
   }, [measureMode, sceneManagerRef]);
 
@@ -201,6 +249,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         >
           <RotateCcw className="w-4 h-4" />
         </button>
+        {canFullscreen && (
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            {isFullscreen ? <Shrink className="w-4 h-4" /> : <Expand className="w-4 h-4" />}
+          </button>
+        )}
       </div>
 
       {/* Measurement readout overlay */}

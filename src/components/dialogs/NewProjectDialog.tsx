@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { UnitSystem } from '../../types/cad';
+import { UNIT_OPTIONS, UNIT_LABELS } from '../../utils/units';
 
 interface NewProjectDialogProps {
   open: boolean;
@@ -107,19 +108,20 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
             <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
               Display Units
             </span>
-            <div className="grid grid-cols-2 gap-2">
-              {(['mm', 'in'] as UnitSystem[]).map((u) => (
+            <div className="grid grid-cols-4 gap-2">
+              {UNIT_OPTIONS.map((u) => (
                 <button
                   key={u}
                   type="button"
                   onClick={() => setUnits(u)}
-                  className={`h-10 rounded-lg border text-sm font-medium transition-colors cursor-pointer ${
+                  title={UNIT_LABELS[u]}
+                  className={`h-10 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                     units === u
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
-                  {u === 'mm' ? 'Millimeters (mm)' : 'Inches (in)'}
+                  {u}
                 </button>
               ))}
             </div>

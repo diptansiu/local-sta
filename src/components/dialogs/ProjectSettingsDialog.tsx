@@ -136,8 +136,8 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
             <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
               Units
             </span>
-            <div className="grid grid-cols-2 gap-2">
-              {(['mm', 'in'] as const).map((u) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['mm', 'cm', 'm', 'in'] as const).map((u) => (
                 <button
                   key={u}
                   type="button"
@@ -148,7 +148,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                       : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  {u === 'mm' ? 'Millimeters (mm)' : 'Inches (in)'}
+                  {u}
                 </button>
               ))}
             </div>

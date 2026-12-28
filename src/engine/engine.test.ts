@@ -58,7 +58,7 @@ function makeObject(
   };
 }
 
-test('primitives: cube, sphere, cylinder, prism, torus, capsule, tube, extruded-polygon generate valid geometry', () => {
+test('primitives: all 16 built-in geometries generate valid watertight/clean meshes', () => {
   const types = [
     'cube',
     'sphere',
@@ -71,6 +71,11 @@ test('primitives: cube, sphere, cylinder, prism, torus, capsule, tube, extruded-
     'tube',
     'prism',
     'extruded-polygon',
+    'triangular-prism',
+    'tetrahedron',
+    'octahedron',
+    'icosahedron',
+    'dodecahedron',
   ] as const;
 
   for (const t of types) {
@@ -268,6 +273,40 @@ test('critical workflow: binary & ASCII STL import -> transform -> .localstl sav
   const inSizeX = validateMesh(reimportedIn.geometry).boundingBox.size.x;
   assert.ok(Math.abs(inSizeX - 30 / 25.4) < 1e-3);
   reimportedIn.geometry.dispose();
+
+  // Test centimeter (cm) and meter (m) STL export scaling + centerOnExport
+  const cmOut = exportToSTLData(reopened.objects, {
+    format: 'binary',
+    units: 'cm',
+    includeTransforms: true,
+    centerOnExport: true,
+  });
+  const reimportedCm = parseSTLBuffer(cmOut.binary!, {
+    centerModel: false,
+    restOnGround: false,
+    recalculateNormals: true,
+    sourceUnits: 'mm',
+  });
+  const cmReport = validateMesh(reimportedCm.geometry);
+  assert.ok(Math.abs(cmReport.boundingBox.size.x - 3.0) < 1e-3, '30mm should export as 3.0cm');
+  assert.ok(Math.abs(reimportedCm.initialCenter.x) < 1e-3, 'centerOnExport should center X at 0');
+  const worldMinY = reimportedCm.initialCenter.y + cmReport.boundingBox.min.y;
+  assert.ok(Math.abs(worldMinY) < 1e-3, 'centerOnExport should rest world min.y at 0');
+  reimportedCm.geometry.dispose();
+
+  const mOut = exportToSTLData(reopened.objects, {
+    format: 'binary',
+    units: 'm',
+    includeTransforms: true,
+  });
+  const reimportedM = parseSTLBuffer(mOut.binary!, {
+    centerModel: true,
+    restOnGround: true,
+    recalculateNormals: true,
+    sourceUnits: 'mm',
+  });
+  assert.ok(Math.abs(validateMesh(reimportedM.geometry).boundingBox.size.x - 0.03) < 1e-4, '30mm should export as 0.03m');
+  reimportedM.geometry.dispose();
 });
 
 test('error handling: corrupted STL and malformed .localstl files throw descriptive errors', () => {
@@ -304,6 +343,61 @@ test('error handling: corrupted STL and malformed .localstl files throw descript
 
   assert.throws(() => deserializeProjectFromFile('{not valid json'));
   assert.throws(() => deserializeProjectFromFile('{"hello":"world"}'));
+  // Unaligned vertex buffer (4 floats instead of multiple of 3)
+  const badFloatB64 = Buffer.from(new Float32Array([0, 1, 2, 3]).buffer).toString('base64');
+  assert.throws(() =>
+    deserializeProjectFromFile(
+      JSON.stringify({
+        magic: 'LOCAL_STL_STUDIO_PROJECT',
+        formatVersion: '1.0.0',
+        name: 'Bad Verts',
+        objects: [
+          {
+            id: 'x',
+            name: 'X',
+            type: 'cube',
+            geometry: { positionsB64: badFloatB64 },
+            position: { x: 0, y: 0, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            scale: { x: 1, y: 1, z: 1 },
+            material: { color: '#fff', metalness: 0, roughness: 1, opacity: 1 },
+            visible: true,
+            locked: false,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+    )
+  );
+  // Out-of-bounds triangle index
+  const validVertsB64 = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64');
+  const badIdxB64 = Buffer.from(new Uint32Array([0, 1, 99]).buffer).toString('base64');
+  assert.throws(() =>
+    deserializeProjectFromFile(
+      JSON.stringify({
+        magic: 'LOCAL_STL_STUDIO_PROJECT',
+        formatVersion: '1.0.0',
+        name: 'Bad Idx',
+        objects: [
+          {
+            id: 'x',
+            name: 'X',
+            type: 'cube',
+            geometry: { positionsB64: validVertsB64, indicesB64: badIdxB64 },
+            position: { x: 0, y: 0, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            scale: { x: 1, y: 1, z: 1 },
+            material: { color: '#fff', metalness: 0, roughness: 1, opacity: 1 },
+            visible: true,
+            locked: false,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+    )
+  );
   assert.throws(() =>
     exportToSTLData([], { format: 'binary', units: 'mm', includeTransforms: true })
   );

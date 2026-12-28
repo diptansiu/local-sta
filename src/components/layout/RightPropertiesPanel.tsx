@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Box,
+  Folder,
 } from 'lucide-react';
 import type { SceneObjectData, UnitSystem, Vec3 } from '../../types/cad';
 import { deserializeGeometry } from '../../engine/GeometryFactory';
@@ -29,6 +30,7 @@ interface RightPropertiesPanelProps {
   selectedIds: string[];
   units: UnitSystem;
   onSelectObject: (id: string, additive: boolean) => void;
+  onSelectGroup?: (groupId: string) => void;
   onUpdateObject: (
     id: string,
     patch: Partial<Pick<SceneObjectData, 'name' | 'visible' | 'locked' | 'position' | 'rotation' | 'scale' | 'material'>>,
@@ -52,6 +54,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   selectedIds,
   units,
   onSelectObject,
+  onSelectGroup,
   onUpdateObject,
 }) => {
   const selectedObject = useMemo(() => {
@@ -167,6 +170,17 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     />
                     <span className="truncate font-medium">{obj.name}</span>
                   </button>
+
+                  {obj.groupId && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectGroup?.(obj.groupId!)}
+                      title={`Select group: ${obj.groupName || 'Group'}`}
+                      className="p-0.5 rounded text-[var(--accent-secondary)] hover:bg-[var(--accent-secondary-soft)] cursor-pointer shrink-0"
+                    >
+                      <Folder className="w-3 h-3" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -398,6 +412,30 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     <dt className="text-[var(--text-muted)] font-sans text-[10px]">Volume</dt>
                     <dd className="text-[var(--text-primary)] mt-0.5">
                       {report.isWatertight ? formatVolume(report.signedVolumeMm3, units) : 'N/A (open)'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)] font-sans text-[10px]">Duplicate Verts</dt>
+                    <dd className="text-[var(--text-primary)] mt-0.5">
+                      {formatNumber(Math.max(0, report.vertexCount - report.uniqueVertexCount))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)] font-sans text-[10px]">Open Edges</dt>
+                    <dd className={`mt-0.5 ${report.openEdgeCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--text-primary)]'}`}>
+                      {formatNumber(report.openEdgeCount)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)] font-sans text-[10px]">Non-Manifold</dt>
+                    <dd className={`mt-0.5 ${report.nonManifoldEdgeCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--text-primary)]'}`}>
+                      {formatNumber(report.nonManifoldEdgeCount)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)] font-sans text-[10px]">Degenerate Tris</dt>
+                    <dd className={`mt-0.5 ${report.degenerateTriangleCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--text-primary)]'}`}>
+                      {formatNumber(report.degenerateTriangleCount)}
                     </dd>
                   </div>
                 </dl>

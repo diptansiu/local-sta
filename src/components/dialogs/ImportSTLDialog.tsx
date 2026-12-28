@@ -2,13 +2,13 @@ import React, { useRef, useState } from 'react';
 import { Upload, X, FileBox, AlertCircle } from 'lucide-react';
 import type { UnitSystem } from '../../types/cad';
 import type { STLImportOptions } from '../../engine/STLManager';
-import { formatBytes } from '../../utils/units';
+import { formatBytes, UNIT_OPTIONS } from '../../utils/units';
 
 interface ImportSTLDialogProps {
   open: boolean;
   defaultUnits: UnitSystem;
   onClose: () => void;
-  onImport: (file: File, options: STLImportOptions) => Promise<void>;
+  onImport: (file: File, options: STLImportOptions, customName?: string) => Promise<void>;
 }
 
 export const ImportSTLDialog: React.FC<ImportSTLDialogProps> = ({
@@ -23,6 +23,7 @@ export const ImportSTLDialog: React.FC<ImportSTLDialogProps> = ({
   const [restOnGround, setRestOnGround] = useState(true);
   const [recalculateNormals, setRecalculateNormals] = useState(true);
   const [sourceUnits, setSourceUnits] = useState<UnitSystem>(defaultUnits);
+  const [customName, setCustomName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +40,7 @@ export const ImportSTLDialog: React.FC<ImportSTLDialogProps> = ({
       }
     }
     setSelectedFile(file);
+    setCustomName(file.name.replace(/\.stl$/i, ''));
   };
 
   const handleSubmit = async () => {
@@ -49,13 +51,18 @@ export const ImportSTLDialog: React.FC<ImportSTLDialogProps> = ({
     setBusy(true);
     setError(null);
     try {
-      await onImport(selectedFile, {
-        centerModel,
-        restOnGround,
-        recalculateNormals,
-        sourceUnits,
-      });
+      await onImport(
+        selectedFile,
+        {
+          centerModel,
+          restOnGround,
+          recalculateNormals,
+          sourceUnits,
+        },
+        customName.trim() || undefined
+      );
       setSelectedFile(null);
+      setCustomName('');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to import STL file.');
@@ -138,15 +145,27 @@ export const ImportSTLDialog: React.FC<ImportSTLDialogProps> = ({
 
         {/* Options */}
         <div className="mt-5 space-y-3 text-sm">
-          <div className="flex items-center justify-between">
+          {selectedFile && (
+            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+              Object Name
+              <input
+                type="text"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="Imported model name"
+                className="mt-1 h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              />
+            </label>
+          )}
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--text-secondary)]">Source file units</span>
             <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-0.5">
-              {(['mm', 'in'] as UnitSystem[]).map((u) => (
+              {UNIT_OPTIONS.map((u) => (
                 <button
                   key={u}
                   type="button"
                   onClick={() => setSourceUnits(u)}
-                  className={`h-8 px-3 text-xs font-medium rounded-md cursor-pointer ${
+                  className={`h-8 px-2.5 text-xs font-medium rounded-md cursor-pointer ${
                     sourceUnits === u
                       ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
                       : 'text-[var(--text-secondary)]'

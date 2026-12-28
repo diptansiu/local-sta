@@ -4,7 +4,7 @@ import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SceneObjectData, UnitSystem } from '../types/cad';
 import { deserializeGeometry } from './GeometryFactory';
-import { MM_PER_INCH } from '../utils/units';
+import { UNIT_MM_FACTOR } from '../utils/units';
 
 export interface STLImportOptions {
   centerModel: boolean;
@@ -17,6 +17,7 @@ export interface STLExportOptions {
   format: 'binary' | 'ascii';
   units: UnitSystem;
   includeTransforms: boolean;
+  centerOnExport?: boolean;
 }
 
 const MAX_RECOMMENDED_BYTES = 120 * 1024 * 1024; // 120 MB safeguard for iPad memory
@@ -117,9 +118,10 @@ export function parseSTLBuffer(
     }
   }
 
-  // Convert source inches -> internal millimeters if user specified inches
-  if (options.sourceUnits === 'in') {
-    geometry.scale(MM_PER_INCH, MM_PER_INCH, MM_PER_INCH);
+  // Convert source units -> internal millimeters
+  const sourceScale = UNIT_MM_FACTOR[options.sourceUnits] ?? 1;
+  if (sourceScale !== 1) {
+    geometry.scale(sourceScale, sourceScale, sourceScale);
   }
 
   geometry.computeBoundingBox();
@@ -163,7 +165,7 @@ function buildCombinedExportGeometry(
     throw new Error('No objects selected for STL export.');
   }
 
-  const unitScale = options.units === 'in' ? 1 / MM_PER_INCH : 1;
+  const unitScale = 1 / (UNIT_MM_FACTOR[options.units] ?? 1);
   const parts: THREE.BufferGeometry[] = [];
 
   for (const obj of objects) {
@@ -222,6 +224,15 @@ function buildCombinedExportGeometry(
   }
   if (!merged) {
     throw new Error('Failed to combine scene geometries for export.');
+  }
+
+  if (options.centerOnExport) {
+    merged.computeBoundingBox();
+    if (merged.boundingBox) {
+      const center = new THREE.Vector3();
+      merged.boundingBox.getCenter(center);
+      merged.translate(-center.x, -merged.boundingBox.min.y, -center.z);
+    }
   }
 
   merged.computeVertexNormals();

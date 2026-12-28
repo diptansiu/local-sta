@@ -114,12 +114,24 @@ export function deserializeProjectFromFile(jsonText: string): ProjectRecord {
 
   let totalTriangles = 0;
   const objects: SceneObjectData[] = dto.objects.map((raw) => {
+    if (!raw || !raw.geometry || typeof raw.geometry.positionsB64 !== 'string') {
+      throw new Error('Invalid .localstl project file: object missing geometry data.');
+    }
     const posBytes = base64ToUint8(raw.geometry.positionsB64);
     const positions = new Float32Array(
       posBytes.buffer,
       posBytes.byteOffset,
       Math.floor(posBytes.byteLength / 4)
     ).slice();
+
+    if (positions.length % 3 !== 0) {
+      throw new Error('Invalid .localstl project file: vertex buffer is not aligned to XYZ triplets.');
+    }
+    for (let i = 0; i < Math.min(positions.length, 3000); i++) {
+      if (!Number.isFinite(positions[i])) {
+        throw new Error('Invalid .localstl project file: contains NaN or infinite coordinates.');
+      }
+    }
 
     let normals: Float32Array | undefined;
     if (raw.geometry.normalsB64) {
@@ -139,6 +151,12 @@ export function deserializeProjectFromFile(jsonText: string): ProjectRecord {
         iBytes.byteOffset,
         Math.floor(iBytes.byteLength / 4)
       ).slice();
+      const maxVert = positions.length / 3;
+      for (let i = 0; i < Math.min(indices.length, 3000); i++) {
+        if (indices[i] >= maxVert) {
+          throw new Error('Invalid .localstl project file: triangle index out of bounds.');
+        }
+      }
     }
 
     totalTriangles += Math.floor((indices ? indices.length : positions.length / 3) / 3);

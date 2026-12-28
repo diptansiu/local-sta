@@ -10,6 +10,7 @@ import {
   Eye,
 } from 'lucide-react';
 import type { SceneConfig, TransformTool, ViewMode } from '../../types/cad';
+import { UNIT_OPTIONS } from '../../utils/units';
 
 interface BottomToolbarProps {
   transformTool: TransformTool;
@@ -25,6 +26,8 @@ const VIEW_MODES: { id: ViewMode; label: string }[] = [
   { id: 'solid', label: 'Solid' },
   { id: 'wireframe', label: 'Wire' },
   { id: 'xray', label: 'X-Ray' },
+  { id: 'transparent', label: 'Transp' },
+  { id: 'normal', label: 'Normals' },
 ];
 
 export const BottomToolbar: React.FC<BottomToolbarProps> = ({
@@ -136,10 +139,12 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
 
         <button
           type="button"
-          onClick={() =>
-            onUpdateSceneConfig({ units: sceneConfig.units === 'mm' ? 'in' : 'mm' })
-          }
-          aria-label="Toggle units between millimeters and inches"
+          onClick={() => {
+            const idx = UNIT_OPTIONS.indexOf(sceneConfig.units);
+            const next = UNIT_OPTIONS[(idx + 1) % UNIT_OPTIONS.length];
+            onUpdateSceneConfig({ units: next });
+          }}
+          aria-label={`Units: ${sceneConfig.units}. Click to cycle mm, cm, m, in.`}
           className="inline-flex h-9 items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap shrink-0 cursor-pointer"
         >
           {sceneConfig.units}

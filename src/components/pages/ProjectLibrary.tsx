@@ -12,6 +12,7 @@ import {
   Check,
   X,
   FileUp,
+  Database,
 } from 'lucide-react';
 import type { ProjectSummary } from '../../types/cad';
 import { formatNumber, formatRelativeDate } from '../../utils/units';
@@ -29,6 +30,7 @@ interface ProjectLibraryProps {
   onImportProjectFile: (file: File) => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
+  onOpenStorage: () => void;
 }
 
 export const ProjectLibrary: React.FC<ProjectLibraryProps> = ({
@@ -43,6 +45,7 @@ export const ProjectLibrary: React.FC<ProjectLibraryProps> = ({
   onImportProjectFile,
   onOpenSettings,
   onOpenHelp,
+  onOpenStorage,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -82,6 +85,15 @@ export const ProjectLibrary: React.FC<ProjectLibraryProps> = ({
 
         <nav className="flex items-center gap-2 sm:gap-3 shrink-0">
           <PWAInstallButton compact />
+          <button
+            type="button"
+            onClick={onOpenStorage}
+            aria-label="Storage manager"
+            title="Storage manager"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Database className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={onOpenHelp}

@@ -1,7 +1,14 @@
 import React from 'react';
-import { X, Sun, Moon, Layers } from 'lucide-react';
+import { X, Sun, Moon, Layers, HardDrive, RefreshCw, CheckCircle2 } from 'lucide-react';
 import type { AppSettings, ThemeMode } from '../../types/cad';
 import { PWAInstallButton } from '../common/PWAInstallButton';
+import { useLocalCacheStatus } from '../../pwa/installManager';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 interface AppSettingsDialogProps {
   open: boolean;
@@ -16,6 +23,7 @@ export const AppSettingsDialog: React.FC<AppSettingsDialogProps> = ({
   onClose,
   onUpdate,
 }) => {
+  const cache = useLocalCacheStatus();
   if (!open) return null;
 
   const themes: { id: ThemeMode; label: string; desc: string; icon: React.ReactNode }[] = [
@@ -31,7 +39,7 @@ export const AppSettingsDialog: React.FC<AppSettingsDialogProps> = ({
       aria-modal="true"
       aria-labelledby="app-settings-title"
     >
-      <div className="w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 id="app-settings-title" className="text-lg font-semibold text-[var(--text-primary)]">
             Application Settings
@@ -80,8 +88,8 @@ export const AppSettingsDialog: React.FC<AppSettingsDialogProps> = ({
               <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 Default Units
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['mm', 'in'] as const).map((u) => (
+              <div className="grid grid-cols-4 gap-1">
+                {(['mm', 'cm', 'm', 'in'] as const).map((u) => (
                   <button
                     key={u}
                     type="button"
@@ -116,12 +124,113 @@ export const AppSettingsDialog: React.FC<AppSettingsDialogProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="as-quality" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Viewport Quality
+              </label>
+              <select
+                id="as-quality"
+                value={settings.viewportQuality}
+                onChange={(e) =>
+                  onUpdate({
+                    viewportQuality: e.target.value as AppSettings['viewportQuality'],
+                  })
+                }
+                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+              >
+                <option value="auto">Auto (Balanced)</option>
+                <option value="high">High (Retina + Shadows)</option>
+                <option value="balanced">Power Saver</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="as-cam" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Default Camera
+              </label>
+              <select
+                id="as-cam"
+                value={settings.defaultCamera}
+                onChange={(e) =>
+                  onUpdate({
+                    defaultCamera: e.target.value as AppSettings['defaultCamera'],
+                  })
+                }
+                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] capitalize"
+              >
+                {(['iso', 'front', 'back', 'left', 'right', 'top', 'bottom'] as const).map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--border-hairline)]">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                <HardDrive className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                Local Component Cache
+              </span>
+              {cache.ready && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-success)]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Ready offline
+                </span>
+              )}
+            </div>
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs space-y-2">
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span>Cached components</span>
+                <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                  {cache.supported
+                    ? cache.cachedCount > 0
+                      ? `${cache.cachedCount} files · ${formatBytes(cache.totalBytes)}`
+                      : 'Caching…'
+                    : 'Unavailable'}
+                </span>
+              </div>
+              {cache.persistent !== null && (
+                <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                  <span>Persistent storage</span>
+                  <span className="text-[var(--text-primary)]">
+                    {cache.persistent ? 'Granted' : 'Standard'}
+                  </span>
+                </div>
+              )}
+              {cache.supported && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={cache.refreshing}
+                    onClick={() => void cache.refreshCache()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${cache.refreshing ? 'animate-spin' : ''}`} />
+                    {cache.refreshing ? 'Refreshing…' : 'Refresh Cache'}
+                  </button>
+                  {cache.updateAvailable && (
+                    <button
+                      type="button"
+                      onClick={cache.applyUpdate}
+                      className="inline-flex h-8 items-center rounded-md bg-[var(--accent-primary)] px-2.5 text-xs font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] cursor-pointer"
+                    >
+                      Reload Update
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-[var(--border-hairline)]">
             <p className="text-xs font-medium text-[var(--text-secondary)] mb-2">
               Offline App & iPad Installation
             </p>
             <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-              Projects and STL models stay strictly on this device in IndexedDB. Install to your Home Screen to launch and edit offline.
+              Every app component, font, icon, and project stays locally on this device. Install to your Home Screen to launch and edit offline.
             </p>
             <PWAInstallButton />
           </div>

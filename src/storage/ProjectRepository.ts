@@ -367,6 +367,40 @@ export class ProjectRepository {
   async saveSettings(settings: AppSettings): Promise<void> {
     await db.settings.put({ key: 'app_settings', value: settings });
   }
+
+  async getStorageDetails(): Promise<{
+    totalBytes: number;
+    projects: {
+      id: string;
+      name: string;
+      objectCount: number;
+      totalTriangles: number;
+      bytes: number;
+      updatedAt: number;
+    }[];
+  }> {
+    const rows = await db.projects.orderBy('updatedAt').reverse().toArray();
+    let totalBytes = 0;
+    const projects = rows.map((p) => {
+      let bytes = (p.thumbnail?.length ?? 0) + (p.name?.length ?? 0) + (p.description?.length ?? 0) + 256;
+      for (const obj of p.objects) {
+        bytes += obj.geometry.positions.byteLength;
+        bytes += obj.geometry.normals?.byteLength ?? 0;
+        bytes += obj.geometry.indices?.byteLength ?? 0;
+        bytes += 256;
+      }
+      totalBytes += bytes;
+      return {
+        id: p.id,
+        name: p.name,
+        objectCount: p.objectCount ?? p.objects.length,
+        totalTriangles: p.totalTriangles ?? computeProjectStats(p.objects).totalTriangles,
+        bytes,
+        updatedAt: p.updatedAt,
+      };
+    });
+    return { totalBytes, projects };
+  }
 }
 
 export const projectRepository = new ProjectRepository();

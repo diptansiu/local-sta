@@ -54,6 +54,10 @@ interface LeftToolsPanelProps {
   onAddPrimitive: (type: PrimitiveType, params: PrimitiveParams) => void;
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
+  onGroupSelected: () => void;
+  onUngroupSelected: () => void;
+  onLinearArray: (count: number, offset: Vec3) => void;
+  onRadialArray: (count: number, radius: number, axis: 'x' | 'y' | 'z') => void;
   onBooleanOp: (op: BooleanOperationType, targetId: string, toolId: string) => void;
   onAddHoleCutout: (diameter: number, axis: 'x' | 'y' | 'z') => void;
   onAddRectCutout: (width: number, height: number, depth: number) => void;
@@ -99,7 +103,12 @@ const PRIMITIVES: { type: PrimitiveType; label: string; icon: React.ReactNode }[
   { type: 'cone', label: 'Cone', icon: <Cone className="w-4 h-4" /> },
   { type: 'torus', label: 'Torus', icon: <Circle className="w-4 h-4" /> },
   { type: 'capsule', label: 'Capsule', icon: <Cylinder className="w-4 h-4" /> },
-  { type: 'prism', label: 'Prism', icon: <Hexagon className="w-4 h-4" /> },
+  { type: 'prism', label: 'Prism', icon: <Hexagon className="w-3.5 h-3.5 shrink-0" /> },
+  { type: 'triangular-prism', label: 'Tri-Prism', icon: <Cone className="w-3.5 h-3.5 shrink-0" /> },
+  { type: 'tetrahedron', label: 'Tetra', icon: <Cone className="w-3.5 h-3.5 shrink-0" /> },
+  { type: 'octahedron', label: 'Octa', icon: <Box className="w-3.5 h-3.5 shrink-0" /> },
+  { type: 'icosahedron', label: 'Icosa', icon: <Circle className="w-3.5 h-3.5 shrink-0" /> },
+  { type: 'dodecahedron', label: 'Dodeca', icon: <Hexagon className="w-3.5 h-3.5 shrink-0" /> },
   { type: 'extruded-polygon', label: 'Extrude', icon: <Hexagon className="w-3.5 h-3.5 shrink-0" /> },
   { type: 'tube', label: 'Tube', icon: <Sliders className="w-3.5 h-3.5 shrink-0" /> },
   { type: 'plane', label: 'Plane', icon: <Square className="w-3.5 h-3.5 shrink-0" /> },
@@ -119,6 +128,10 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
   onAddPrimitive,
   onDuplicateSelected,
   onDeleteSelected,
+  onGroupSelected,
+  onUngroupSelected,
+  onLinearArray,
+  onRadialArray,
   onBooleanOp,
   onAddHoleCutout,
   onAddRectCutout,
@@ -157,6 +170,15 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
   const [targetW, setTargetW] = useState(30);
   const [targetH, setTargetH] = useState(30);
   const [targetD, setTargetD] = useState(30);
+
+  // Array duplication state
+  const [linCount, setLinCount] = useState(3);
+  const [linSpacingX, setLinSpacingX] = useState(25);
+  const [linSpacingY, setLinSpacingY] = useState(0);
+  const [linSpacingZ, setLinSpacingZ] = useState(0);
+  const [radCount, setRadCount] = useState(6);
+  const [radRadius, setRadRadius] = useState(32);
+  const [radAxis, setRadAxis] = useState<'x' | 'y' | 'z'>('y');
 
   const hasSelection = selectedObjects.length > 0;
   const primary = selectedObjects[selectedObjects.length - 1] ?? null;
@@ -302,6 +324,22 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
                   {renderParamInput('Height', 'height', 1, 300)}
                 </>
               )}
+              {selectedPrim === 'triangular-prism' && (
+                <>
+                  {renderParamInput('Top Radius', 'topRadius', 1, 150)}
+                  {renderParamInput('Bot Radius', 'bottomRadius', 1, 150)}
+                  {renderParamInput('Height', 'height', 1, 300)}
+                </>
+              )}
+              {(selectedPrim === 'tetrahedron' ||
+                selectedPrim === 'octahedron' ||
+                selectedPrim === 'icosahedron' ||
+                selectedPrim === 'dodecahedron') && (
+                <>
+                  {renderParamInput('Radius', 'radius', 1, 200)}
+                  {renderParamInput('Detail', 'detail', 0, 4)}
+                </>
+              )}
               {selectedPrim === 'extruded-polygon' && (
                 <>
                   {renderParamInput('Sides', 'polygonSides', 3, 24)}
@@ -363,6 +401,22 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Delete
+              </button>
+              <button
+                type="button"
+                disabled={selectedObjects.length < 2}
+                onClick={onGroupSelected}
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+              >
+                Group
+              </button>
+              <button
+                type="button"
+                disabled={!selectedObjects.some((o) => Boolean(o.groupId))}
+                onClick={onUngroupSelected}
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+              >
+                Ungroup
               </button>
             </div>
 
@@ -504,6 +558,111 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
                 className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
               >
                 Cut Center Slot
+              </button>
+            </div>
+
+            <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">Linear Array</h3>
+              <div className="grid grid-cols-4 gap-1">
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  Qty
+                  <input
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={linCount}
+                    onChange={(e) => setLinCount(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  dX
+                  <input
+                    type="number"
+                    value={linSpacingX}
+                    onChange={(e) => setLinSpacingX(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  dY
+                  <input
+                    type="number"
+                    value={linSpacingY}
+                    onChange={(e) => setLinSpacingY(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  dZ
+                  <input
+                    type="number"
+                    value={linSpacingZ}
+                    onChange={(e) => setLinSpacingZ(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={!primary}
+                onClick={() =>
+                  onLinearArray(linCount, {
+                    x: linSpacingX,
+                    y: linSpacingY,
+                    z: linSpacingZ,
+                  })
+                }
+                className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+              >
+                Create Linear Array
+              </button>
+            </div>
+
+            <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">Radial Array</h3>
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  Qty
+                  <input
+                    type="number"
+                    min={2}
+                    max={36}
+                    value={radCount}
+                    onChange={(e) => setRadCount(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1.5 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  Rad (mm)
+                  <input
+                    type="number"
+                    min={1}
+                    value={radRadius}
+                    onChange={(e) => setRadRadius(Number(e.target.value))}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1.5 font-mono text-xs tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+                <label className="text-[10px] text-[var(--text-muted)]">
+                  Axis
+                  <select
+                    value={radAxis}
+                    onChange={(e) => setRadAxis(e.target.value as 'x' | 'y' | 'z')}
+                    className="mt-0.5 h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="y">Y</option>
+                    <option value="x">X</option>
+                    <option value="z">Z</option>
+                  </select>
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={!primary}
+                onClick={() => onRadialArray(radCount, radRadius, radAxis)}
+                className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+              >
+                Create Radial Array
               </button>
             </div>
           </>
@@ -780,6 +939,8 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
                 ['solid', 'Solid'],
                 ['wireframe', 'Wireframe'],
                 ['xray', 'X-Ray'],
+                ['transparent', 'Transparent'],
+                ['normal', 'Normals'],
               ] as [ViewMode, string][]).map(([mode, label]) => (
                 <button
                   key={mode}
@@ -866,6 +1027,15 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
                   type="checkbox"
                   checked={sceneConfig.axesVisible}
                   onChange={(e) => onUpdateSceneConfig({ axesVisible: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--accent-primary)]"
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer py-0.5">
+                <span className="text-[var(--text-secondary)]">Show Bounding Boxes</span>
+                <input
+                  type="checkbox"
+                  checked={sceneConfig.showBoundingBox}
+                  onChange={(e) => onUpdateSceneConfig({ showBoundingBox: e.target.checked })}
                   className="h-4 w-4 accent-[var(--accent-primary)]"
                 />
               </label>

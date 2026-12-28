@@ -13,6 +13,7 @@ import type {
   TransformTool,
   Vec3,
   ViewMode,
+  ViewportQuality,
 } from '../types/cad';
 import { deserializeGeometry } from './GeometryFactory';
 
@@ -65,14 +66,18 @@ export class SceneManager {
   private rimLight: THREE.DirectionalLight;
 
   private objectMeshes = new Map<string, THREE.Mesh>();
+  private standardMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private normalMaterial: THREE.MeshNormalMaterial;
   private edgeLines = new Map<string, THREE.LineSegments>();
   private selectionBoxes = new Map<string, THREE.BoxHelper>();
+  private allBoundsBoxes = new Map<string, THREE.BoxHelper>();
   private measurementGroup = new THREE.Group();
 
   private selectedIds = new Set<string>();
   private primarySelectedId: string | null = null;
   private activeTool: TransformTool = 'select';
   private measureMode = false;
+  private showBoundingBox = false;
   private viewMode: ViewMode = 'solid-edges';
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -140,6 +145,7 @@ export class SceneManager {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.normalMaterial = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
 
     // Procedural studio reflection environment
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -265,6 +271,8 @@ export class SceneManager {
         if (mesh) {
           const boxHelper = this.selectionBoxes.get(this.primarySelectedId);
           boxHelper?.update();
+          const allBox = this.allBoundsBoxes.get(this.primarySelectedId);
+          allBox?.update();
           const edges = this.edgeLines.get(this.primarySelectedId);
           if (edges) {
             edges.position.copy(mesh.position);
@@ -426,7 +434,43 @@ export class SceneManager {
       this.refreshAllMaterials();
     }
 
+    if (this.showBoundingBox !== config.showBoundingBox) {
+      this.showBoundingBox = config.showBoundingBox;
+      this.syncAllBoundsHelpers();
+    }
+
     this.requestRender();
+  }
+
+  setViewportQuality(quality: ViewportQuality): void {
+    const useLow = quality === 'balanced' || this.isSoftwareGl;
+    this.renderer.setPixelRatio(
+      useLow ? 1 : quality === 'high' ? Math.min(window.devicePixelRatio || 1, 2.5) : Math.min(window.devicePixelRatio || 1, 2)
+    );
+    this.renderer.shadowMap.enabled = !useLow;
+    this.keyLight.castShadow = !useLow;
+    this.objectMeshes.forEach((m) => {
+      m.castShadow = !useLow;
+      m.receiveShadow = !useLow;
+    });
+    this.resize();
+    this.requestRender();
+  }
+
+  private syncAllBoundsHelpers(): void {
+    for (const box of this.allBoundsBoxes.values()) {
+      this.scene.remove(box);
+      box.dispose();
+    }
+    this.allBoundsBoxes.clear();
+
+    if (!this.showBoundingBox) return;
+    this.objectMeshes.forEach((mesh, id) => {
+      if (!mesh.visible) return;
+      const box = new THREE.BoxHelper(mesh, 0x64748b);
+      this.scene.add(box);
+      this.allBoundsBoxes.set(id, box);
+    });
   }
 
   setTransformTool(tool: TransformTool): void {
@@ -585,7 +629,8 @@ export class SceneManager {
         this.transformControls.detach();
         this.scene.remove(mesh);
         mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
+        this.standardMaterials.get(id)?.dispose();
+        this.standardMaterials.delete(id);
         this.objectMeshes.delete(id);
 
         const edge = this.edgeLines.get(id);
@@ -602,6 +647,13 @@ export class SceneManager {
           box.dispose();
           this.selectionBoxes.delete(id);
         }
+
+        const abox = this.allBoundsBoxes.get(id);
+        if (abox) {
+          this.scene.remove(abox);
+          abox.dispose();
+          this.allBoundsBoxes.delete(id);
+        }
       }
     }
 
@@ -614,7 +666,8 @@ export class SceneManager {
         if (mesh) {
           this.scene.remove(mesh);
           mesh.geometry.dispose();
-          (mesh.material as THREE.Material).dispose();
+          this.standardMaterials.get(obj.id)?.dispose();
+          this.standardMaterials.delete(obj.id);
           const oldEdge = this.edgeLines.get(obj.id);
           if (oldEdge) {
             this.scene.remove(oldEdge);
@@ -628,11 +681,18 @@ export class SceneManager {
             oldBox.dispose();
             this.selectionBoxes.delete(obj.id);
           }
+          const oldAbox = this.allBoundsBoxes.get(obj.id);
+          if (oldAbox) {
+            this.scene.remove(oldAbox);
+            oldAbox.dispose();
+            this.allBoundsBoxes.delete(obj.id);
+          }
         }
 
         const geo = deserializeGeometry(obj.geometry);
-        const mat = this.createMaterial(obj, selectedIds.includes(obj.id));
-        mesh = new THREE.Mesh(geo, mat);
+        const stdMat = this.createMaterial(obj, selectedIds.includes(obj.id));
+        this.standardMaterials.set(obj.id, stdMat);
+        mesh = new THREE.Mesh(geo, this.viewMode === 'normal' ? this.normalMaterial : stdMat);
         mesh.castShadow = !this.isSoftwareGl;
         mesh.receiveShadow = !this.isSoftwareGl;
         mesh.userData = { id: obj.id, locked: obj.locked, __geoRef: obj.geometry };
@@ -667,7 +727,7 @@ export class SceneManager {
         edge.position.copy(mesh.position);
         edge.rotation.copy(mesh.rotation);
         edge.scale.copy(mesh.scale);
-        edge.visible = obj.visible && this.viewMode === 'solid-edges';
+        edge.visible = obj.visible && (this.viewMode === 'solid-edges' || this.viewMode === 'transparent');
         const eMat = edge.material as THREE.LineBasicMaterial;
         eMat.color.setHex(selectedIds.includes(obj.id) ? 0x67e8f9 : 0x94a3b8);
         eMat.opacity = selectedIds.includes(obj.id) ? 0.65 : 0.22;
@@ -675,6 +735,7 @@ export class SceneManager {
     }
 
     this.setSelection(selectedIds);
+    this.syncAllBoundsHelpers();
     this.requestRender();
   }
 
@@ -690,11 +751,14 @@ export class SceneManager {
   }
 
   private updateMaterial(mesh: THREE.Mesh, obj: SceneObjectData, isSelected: boolean): void {
-    const mat = mesh.material as THREE.MeshStandardMaterial;
-    mat.color.set(obj.material.color);
-    mat.metalness = obj.material.metalness;
-    mat.roughness = obj.material.roughness;
-    this.applyViewModeToMaterial(mat, obj, isSelected);
+    const stdMat = this.standardMaterials.get(obj.id);
+    if (stdMat) {
+      stdMat.color.set(obj.material.color);
+      stdMat.metalness = obj.material.metalness;
+      stdMat.roughness = obj.material.roughness;
+      this.applyViewModeToMaterial(stdMat, obj, isSelected);
+      mesh.material = this.viewMode === 'normal' ? this.normalMaterial : stdMat;
+    }
   }
 
   private applyViewModeToMaterial(
@@ -705,7 +769,11 @@ export class SceneManager {
     mat.wireframe = this.viewMode === 'wireframe';
     if (this.viewMode === 'xray') {
       mat.transparent = true;
-      mat.opacity = 0.28;
+      mat.opacity = 0.25;
+      mat.depthWrite = false;
+    } else if (this.viewMode === 'transparent') {
+      mat.transparent = true;
+      mat.opacity = 0.58;
       mat.depthWrite = false;
     } else {
       const op = Math.max(0.1, Math.min(1, obj.material.opacity));
@@ -721,23 +789,33 @@ export class SceneManager {
   private refreshAllMaterials(): void {
     this.objectMeshes.forEach((mesh, id) => {
       const isSelected = this.selectedIds.has(id);
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.wireframe = this.viewMode === 'wireframe';
-      if (this.viewMode === 'xray') {
-        mat.transparent = true;
-        mat.opacity = 0.28;
-        mat.depthWrite = false;
-      } else {
-        mat.transparent = false;
-        mat.opacity = 1;
-        mat.depthWrite = true;
+      const stdMat = this.standardMaterials.get(id);
+      if (this.viewMode === 'normal') {
+        mesh.material = this.normalMaterial;
+      } else if (stdMat) {
+        mesh.material = stdMat;
+        stdMat.wireframe = this.viewMode === 'wireframe';
+        if (this.viewMode === 'xray') {
+          stdMat.transparent = true;
+          stdMat.opacity = 0.25;
+          stdMat.depthWrite = false;
+        } else if (this.viewMode === 'transparent') {
+          stdMat.transparent = true;
+          stdMat.opacity = 0.58;
+          stdMat.depthWrite = false;
+        } else {
+          stdMat.transparent = false;
+          stdMat.opacity = 1;
+          stdMat.depthWrite = true;
+        }
+        stdMat.emissive.setHex(isSelected ? 0x062936 : 0x000000);
+        stdMat.emissiveIntensity = isSelected ? 0.22 : 0;
+        stdMat.needsUpdate = true;
       }
-      mat.needsUpdate = true;
       const edge = this.edgeLines.get(id);
       if (edge) {
-        edge.visible = mesh.visible && this.viewMode === 'solid-edges';
+        edge.visible = mesh.visible && (this.viewMode === 'solid-edges' || this.viewMode === 'transparent');
       }
-      mat.emissive.setHex(isSelected ? 0x083344 : 0x000000);
     });
   }
 
@@ -948,13 +1026,15 @@ export class SceneManager {
 
     this.objectMeshes.forEach((m) => {
       m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
     });
+    this.standardMaterials.forEach((m) => m.dispose());
+    this.normalMaterial.dispose();
     this.edgeLines.forEach((l) => {
       l.geometry.dispose();
       (l.material as THREE.Material).dispose();
     });
     this.selectionBoxes.forEach((b) => b.dispose());
+    this.allBoundsBoxes.forEach((b) => b.dispose());
     this.bedPlane.geometry.dispose();
     (this.bedPlane.material as THREE.Material).dispose();
     this.renderer.dispose();

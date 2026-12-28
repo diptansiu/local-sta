@@ -77,6 +77,7 @@ import { ProjectSettingsDialog } from './components/dialogs/ProjectSettingsDialo
 import { AppSettingsDialog } from './components/dialogs/AppSettingsDialog';
 import { HelpShortcutsDialog } from './components/dialogs/HelpShortcutsDialog';
 import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
+import { StorageManagerDialog } from './components/dialogs/StorageManagerDialog';
 import { ToastContainer } from './components/common/ToastContainer';
 
 function applyThemeClass(theme: ThemeMode): void {
@@ -150,6 +151,7 @@ export default function App() {
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [storageOpen, setStorageOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
   const [pendingImportToNewProject, setPendingImportToNewProject] = useState(false);
 
@@ -503,6 +505,156 @@ export default function App() {
     });
   }, []);
 
+  const handleSelectGroup = useCallback((groupId: string) => {
+    const memberIds = latestStateRef.current.objects
+      .filter((o) => o.groupId === groupId)
+      .map((o) => o.id);
+    if (memberIds.length > 0) {
+      setSelectedIds(memberIds);
+    }
+  }, []);
+
+  const handleGroupSelected = useCallback(() => {
+    const { objects: curObjs, selectedIds: curSel } = latestStateRef.current;
+    if (curSel.length < 2) {
+      pushToast('warning', 'Select 2 or more objects to group');
+      return;
+    }
+    const existingGroups = new Set(curObjs.map((o) => o.groupName).filter(Boolean));
+    const groupId = createId('grp');
+    const groupName = `Group ${existingGroups.size + 1}`;
+    const next = curObjs.map((o) =>
+      curSel.includes(o.id)
+        ? { ...o, groupId, groupName, updatedAt: Date.now() }
+        : o
+    );
+    commitObjects(`Group ${curSel.length} objects`, next, curSel);
+    pushToast('success', `Created ${groupName}`, `${curSel.length} objects grouped`);
+  }, [commitObjects, pushToast]);
+
+  const handleUngroupSelected = useCallback(() => {
+    const { objects: curObjs, selectedIds: curSel } = latestStateRef.current;
+    const targetGroups = new Set(
+      curObjs
+        .filter((o) => curSel.includes(o.id) && o.groupId)
+        .map((o) => o.groupId!)
+    );
+    if (targetGroups.size === 0) return;
+    const next = curObjs.map((o) =>
+      o.groupId && targetGroups.has(o.groupId)
+        ? { ...o, groupId: undefined, groupName: undefined, updatedAt: Date.now() }
+        : o
+    );
+    commitObjects('Ungroup objects', next, curSel);
+    pushToast('info', 'Ungrouped selection');
+  }, [commitObjects, pushToast]);
+
+  const handleLinearArray = useCallback(
+    (count: number, offset: Vec3) => {
+      const { objects: curObjs, selectedIds: curSel } = latestStateRef.current;
+      const src = curObjs.find((o) => o.id === curSel[curSel.length - 1]);
+      if (!src) return;
+      const total = Math.max(2, Math.min(24, Math.floor(count)));
+      const copies: SceneObjectData[] = [];
+      const groupId = src.groupId ?? createId('grp');
+      const groupName = src.groupName ?? `${src.name} Array`;
+      for (let i = 1; i < total; i++) {
+        copies.push({
+          ...src,
+          id: createId('obj'),
+          name: `${src.name} ${i + 1}`,
+          groupId,
+          groupName,
+          geometry: cloneSerializedGeometry(src.geometry),
+          position: {
+            x: src.position.x + offset.x * i,
+            y: src.position.y + offset.y * i,
+            z: src.position.z + offset.z * i,
+          },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
+      const next = [
+        ...curObjs.map((o) =>
+          o.id === src.id ? { ...o, groupId, groupName } : o
+        ),
+        ...copies,
+      ];
+      commitObjects('Linear array', next, [src.id, ...copies.map((c) => c.id)]);
+      pushToast('success', `Created ${total}-copy linear array`);
+    },
+    [commitObjects, pushToast]
+  );
+
+  const handleRadialArray = useCallback(
+    (count: number, radius: number, axis: 'x' | 'y' | 'z') => {
+      const { objects: curObjs, selectedIds: curSel } = latestStateRef.current;
+      const src = curObjs.find((o) => o.id === curSel[curSel.length - 1]);
+      if (!src) return;
+      const total = Math.max(2, Math.min(24, Math.floor(count)));
+      const r = Math.max(0, Number.isFinite(radius) ? radius : 25);
+      const groupId = createId('grp');
+      const groupName = `${src.name} Radial`;
+      const cx = src.position.x;
+      const cy = src.position.y;
+      const cz = src.position.z;
+
+      const positioned = (index: number): { position: Vec3; rotation: Vec3 } => {
+        const angle = (index / total) * Math.PI * 2;
+        if (axis === 'x') {
+          return {
+            position: { x: cx, y: cy + Math.cos(angle) * r, z: cz + Math.sin(angle) * r },
+            rotation: { x: src.rotation.x + angle, y: src.rotation.y, z: src.rotation.z },
+          };
+        }
+        if (axis === 'z') {
+          return {
+            position: { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, z: cz },
+            rotation: { x: src.rotation.x, y: src.rotation.y, z: src.rotation.z + angle },
+          };
+        }
+        return {
+          position: { x: cx + Math.cos(angle) * r, y: cy, z: cz + Math.sin(angle) * r },
+          rotation: { x: src.rotation.x, y: src.rotation.y - angle, z: src.rotation.z },
+        };
+      };
+
+      const firstPose = positioned(0);
+      const updatedSrc: SceneObjectData = {
+        ...src,
+        groupId,
+        groupName,
+        position: firstPose.position,
+        rotation: firstPose.rotation,
+        updatedAt: Date.now(),
+      };
+      const copies: SceneObjectData[] = [];
+      for (let i = 1; i < total; i++) {
+        const pose = positioned(i);
+        copies.push({
+          ...src,
+          id: createId('obj'),
+          name: `${src.name} ${i + 1}`,
+          groupId,
+          groupName,
+          geometry: cloneSerializedGeometry(src.geometry),
+          position: pose.position,
+          rotation: pose.rotation,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
+      const next = [
+        ...curObjs.map((o) => (o.id === src.id ? updatedSrc : o)),
+        ...copies,
+      ];
+      commitObjects('Radial array', next, [src.id, ...copies.map((c) => c.id)]);
+      pushToast('success', `Created ${total}-copy radial array`);
+    },
+    [commitObjects, pushToast]
+  );
+
   const handleTransformEnd = useCallback(
     (id: string, pos: Vec3, rot: Vec3, scale: Vec3) => {
       handleUpdateObject(
@@ -843,10 +995,10 @@ export default function App() {
   );
 
   const handleImportSTL = useCallback(
-    async (file: File, options: STLImportOptions) => {
+    async (file: File, options: STLImportOptions, customName?: string) => {
       const buffer = await file.arrayBuffer();
       const parsed = parseSTLBuffer(buffer, options);
-      const baseName = file.name.replace(/\.stl$/i, '') || 'Imported STL';
+      const baseName = customName?.trim() || file.name.replace(/\.stl$/i, '') || 'Imported STL';
 
       const newObj: SceneObjectData = {
         id: createId('obj'),
@@ -905,6 +1057,7 @@ export default function App() {
       format: 'binary' | 'ascii';
       units: SceneConfig['units'];
       includeTransforms: boolean;
+      centerOnExport: boolean;
       filename: string;
     }) => {
       try {
@@ -918,6 +1071,7 @@ export default function App() {
               format: params.format,
               units: params.units,
               includeTransforms: params.includeTransforms,
+              centerOnExport: params.centerOnExport,
             });
             downloadBlob(blob, `${sanitizeFilename(obj.name, 'part')}.stl`);
           }
@@ -934,6 +1088,7 @@ export default function App() {
           format: params.format,
           units: params.units,
           includeTransforms: params.includeTransforms,
+          centerOnExport: params.centerOnExport,
         });
         downloadBlob(blob, `${params.filename}.stl`);
         pushToast(
@@ -1076,7 +1231,7 @@ export default function App() {
 
   return (
     <div
-      className="h-full w-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden"
+      className="h-screen h-[100dvh] w-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden"
       data-app-view={view}
     >
       {view === 'home' ? (
@@ -1104,6 +1259,7 @@ export default function App() {
             onImportProjectFile={(f) => void handleImportProjectFile(f)}
             onOpenSettings={() => setAppSettingsOpen(true)}
             onOpenHelp={() => setHelpOpen(true)}
+            onOpenStorage={() => setStorageOpen(true)}
           />
         </div>
       ) : (
@@ -1162,6 +1318,10 @@ export default function App() {
                   onAddPrimitive={handleAddPrimitive}
                   onDuplicateSelected={handleDuplicateSelected}
                   onDeleteSelected={handleDeleteSelected}
+                  onGroupSelected={handleGroupSelected}
+                  onUngroupSelected={handleUngroupSelected}
+                  onLinearArray={handleLinearArray}
+                  onRadialArray={handleRadialArray}
                   onBooleanOp={handleBooleanOp}
                   onAddHoleCutout={handleAddHoleCutout}
                   onAddRectCutout={handleAddRectCutout}
@@ -1216,6 +1376,7 @@ export default function App() {
               transformTool={transformTool}
               projection={cameraState?.projection ?? 'perspective'}
               theme={settings.theme}
+              viewportQuality={settings.viewportQuality}
               measureMode={measureMode}
               measurement={measurement}
               pendingMeasurePoint={pendingMeasurePoint}
@@ -1257,6 +1418,7 @@ export default function App() {
                   selectedIds={selectedIds}
                   units={sceneConfig.units}
                   onSelectObject={handleSelectObject}
+                  onSelectGroup={handleSelectGroup}
                   onUpdateObject={handleUpdateObject}
                 />
               </div>
@@ -1348,6 +1510,40 @@ export default function App() {
       />
 
       <HelpShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      <StorageManagerDialog
+        open={storageOpen}
+        onClose={() => setStorageOpen(false)}
+        onExportProject={async (id) => {
+          const rec = await projectRepository.getById(id);
+          if (!rec) {
+            pushToast('error', 'Project not found');
+            return;
+          }
+          const json = serializeProjectToFile(rec);
+          downloadText(
+            json,
+            `${sanitizeFilename(rec.name, 'project')}${PROJECT_FILE_EXTENSION}`,
+            'application/json'
+          );
+          pushToast('success', 'Backup exported', rec.name);
+        }}
+        onDeleteProject={(id, name) => {
+          const summary = projects.find((p) => p.id === id);
+          setStorageOpen(false);
+          setDeleteTarget(
+            summary ?? {
+              id,
+              name,
+              updatedAt: Date.now(),
+              createdAt: Date.now(),
+              objectCount: 0,
+              totalTriangles: 0,
+              units: settings.defaultUnits,
+            }
+          );
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

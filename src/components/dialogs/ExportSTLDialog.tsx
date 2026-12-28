@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Download, X, AlertCircle } from 'lucide-react';
 import type { SceneObjectData, UnitSystem } from '../../types/cad';
 import { sanitizeFilename } from '../../utils/ids';
+import { UNIT_OPTIONS } from '../../utils/units';
 
 interface ExportSTLDialogProps {
   open: boolean;
@@ -15,6 +16,7 @@ interface ExportSTLDialogProps {
     format: 'binary' | 'ascii';
     units: UnitSystem;
     includeTransforms: boolean;
+    centerOnExport: boolean;
     filename: string;
   }) => void;
 }
@@ -32,6 +34,7 @@ export const ExportSTLDialog: React.FC<ExportSTLDialogProps> = ({
   const [format, setFormat] = useState<'binary' | 'ascii'>('binary');
   const [units, setUnits] = useState<UnitSystem>(defaultUnits);
   const [includeTransforms, setIncludeTransforms] = useState(true);
+  const [centerOnExport, setCenterOnExport] = useState(false);
   const [filename, setFilename] = useState(sanitizeFilename(projectName, 'model'));
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +71,7 @@ export const ExportSTLDialog: React.FC<ExportSTLDialogProps> = ({
       format,
       units,
       includeTransforms,
+      centerOnExport,
       filename: sanitizeFilename(filename, 'model'),
     });
     onClose();
@@ -164,10 +168,10 @@ export const ExportSTLDialog: React.FC<ExportSTLDialogProps> = ({
 
             <div>
               <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                Units
+                Export Units
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['mm', 'in'] as UnitSystem[]).map((u) => (
+              <div className="grid grid-cols-4 gap-1">
+                {UNIT_OPTIONS.map((u) => (
                   <button
                     key={u}
                     type="button"
@@ -185,7 +189,7 @@ export const ExportSTLDialog: React.FC<ExportSTLDialogProps> = ({
             </div>
           </div>
 
-          <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+          <label className="flex items-center justify-between gap-3 cursor-pointer py-0.5">
             <span className="text-[var(--text-secondary)]">Bake object transforms</span>
             <input
               type="checkbox"
@@ -195,10 +199,24 @@ export const ExportSTLDialog: React.FC<ExportSTLDialogProps> = ({
             />
           </label>
 
-          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-            {targetObjects.length} {targetObjects.length === 1 ? 'object' : 'objects'} ·{' '}
-            {totalTriangles.toLocaleString()} triangles · Slicer-ready{' '}
-            {format.toUpperCase()} STL
+          <label className="flex items-center justify-between gap-3 cursor-pointer py-0.5">
+            <span className="text-[var(--text-secondary)]">Center on build plate (Y = 0)</span>
+            <input
+              type="checkbox"
+              checked={centerOnExport}
+              onChange={(e) => setCenterOnExport(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent-primary)]"
+            />
+          </label>
+
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 font-mono text-xs text-[var(--text-secondary)] tabular-nums space-y-1">
+            <div>
+              {targetObjects.length} {targetObjects.length === 1 ? 'object' : 'objects'} ·{' '}
+              {totalTriangles.toLocaleString()} triangles · {format.toUpperCase()} STL ({units})
+            </div>
+            <div className="font-sans text-[11px] text-[var(--text-muted)]">
+              STL does not embed unit metadata; match {units} when importing into your slicer.
+            </div>
           </div>
         </div>
 

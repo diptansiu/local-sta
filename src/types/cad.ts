@@ -9,14 +9,27 @@ export type PrimitiveType =
   | 'capsule'
   | 'tube'
   | 'prism'
+  | 'triangular-prism'
+  | 'tetrahedron'
+  | 'octahedron'
+  | 'icosahedron'
+  | 'dodecahedron'
   | 'extruded-polygon'
   | 'imported-stl'
   | 'boolean-result'
   | 'custom-mesh';
 
-export type UnitSystem = 'mm' | 'in';
+export type UnitSystem = 'mm' | 'cm' | 'm' | 'in';
 
-export type ViewMode = 'solid' | 'solid-edges' | 'wireframe' | 'xray';
+export type ViewMode =
+  | 'solid'
+  | 'solid-edges'
+  | 'wireframe'
+  | 'xray'
+  | 'transparent'
+  | 'normal';
+
+export type ViewportQuality = 'auto' | 'high' | 'balanced';
 
 export type CameraProjection = 'perspective' | 'orthographic';
 
@@ -69,6 +82,8 @@ export interface PrimitiveParams {
   // Capsule
   length?: number;
   capSegments?: number;
+  // Polyhedra
+  detail?: number;
   // Extruded Polygon
   polygonSides?: number;
   polygonRadius?: number;
@@ -97,6 +112,8 @@ export interface SceneObjectData {
   material: MaterialConfig;
   visible: boolean;
   locked: boolean;
+  groupId?: string;
+  groupName?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -111,6 +128,7 @@ export interface CameraState {
 export interface SceneConfig {
   gridVisible: boolean;
   axesVisible: boolean;
+  showBoundingBox: boolean;
   snapEnabled: boolean;
   snapStep: number; // in mm
   rotateSnapDeg: number;
@@ -154,6 +172,8 @@ export interface AppSettings {
   defaultGridSize: number;
   defaultMaterialColor: string;
   showWelcomeTips: boolean;
+  viewportQuality: ViewportQuality;
+  defaultCamera: CameraPreset;
 }
 
 export interface MeshValidationReport {
@@ -195,6 +215,7 @@ export interface ToastMessage {
 export const DEFAULT_SCENE_CONFIG: SceneConfig = {
   gridVisible: true,
   axesVisible: true,
+  showBoundingBox: false,
   snapEnabled: false,
   snapStep: 1,
   rotateSnapDeg: 15,
@@ -218,4 +239,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultGridSize: 200,
   defaultMaterialColor: '#38bdf8',
   showWelcomeTips: true,
+  viewportQuality: 'auto',
+  defaultCamera: 'iso',
 };

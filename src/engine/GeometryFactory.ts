@@ -12,6 +12,11 @@ export const DEFAULT_PRIMITIVE_PARAMS: Record<string, PrimitiveParams> = {
   capsule: { radius: 10, length: 20, capSegments: 8, radialSegments: 24 },
   tube: { radius: 18, tubeRadius: 4.5, tubularSegments: 48, radialSegments: 16 },
   prism: { topRadius: 16, bottomRadius: 16, height: 26, sides: 6 },
+  'triangular-prism': { topRadius: 16, bottomRadius: 16, height: 26, sides: 3 },
+  tetrahedron: { radius: 18, detail: 0 },
+  octahedron: { radius: 18, detail: 0 },
+  icosahedron: { radius: 18, detail: 0 },
+  dodecahedron: { radius: 18, detail: 0 },
   'extruded-polygon': {
     polygonSides: 6,
     polygonRadius: 18,
@@ -139,6 +144,37 @@ export function createPrimitiveGeometry(
         1,
         false
       );
+      break;
+    }
+    case 'triangular-prism': {
+      geometry = new THREE.CylinderGeometry(
+        Math.max(0.1, p.topRadius ?? 16),
+        Math.max(0.1, p.bottomRadius ?? 16),
+        Math.max(0.1, p.height ?? 26),
+        3,
+        1,
+        false
+      );
+      break;
+    }
+    case 'tetrahedron': {
+      const detail = Math.max(0, Math.min(4, Math.round(p.detail ?? 0)));
+      geometry = new THREE.TetrahedronGeometry(Math.max(0.5, p.radius ?? 18), detail);
+      break;
+    }
+    case 'octahedron': {
+      const detail = Math.max(0, Math.min(4, Math.round(p.detail ?? 0)));
+      geometry = new THREE.OctahedronGeometry(Math.max(0.5, p.radius ?? 18), detail);
+      break;
+    }
+    case 'icosahedron': {
+      const detail = Math.max(0, Math.min(4, Math.round(p.detail ?? 0)));
+      geometry = new THREE.IcosahedronGeometry(Math.max(0.5, p.radius ?? 18), detail);
+      break;
+    }
+    case 'dodecahedron': {
+      const detail = Math.max(0, Math.min(4, Math.round(p.detail ?? 0)));
+      geometry = new THREE.DodecahedronGeometry(Math.max(0.5, p.radius ?? 18), detail);
       break;
     }
     case 'extruded-polygon': {
