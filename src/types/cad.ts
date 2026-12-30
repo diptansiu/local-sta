@@ -35,7 +35,7 @@ export type CameraProjection = 'perspective' | 'orthographic';
 
 export type CameraPreset = 'iso' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 
-export type TransformTool = 'select' | 'move' | 'rotate' | 'scale';
+export type TransformTool = 'select' | 'move' | 'place' | 'rotate' | 'scale';
 
 export type ToolCategory = 'create' | 'edit' | 'transform' | 'mesh' | 'measure' | 'view';
 

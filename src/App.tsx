@@ -24,7 +24,7 @@ import { DEFAULT_APP_SETTINGS, DEFAULT_SCENE_CONFIG } from './types/cad';
 import { projectRepository } from './storage/ProjectRepository';
 import { AutosaveManager } from './storage/AutosaveManager';
 import { CommandManager } from './history/CommandManager';
-import { SceneManager } from './engine/SceneManager';
+import { SceneManager, type TransformUpdateItem } from './engine/SceneManager';
 import {
   cloneSerializedGeometry,
   createPrimitiveGeometry,
@@ -701,6 +701,46 @@ export default function App() {
     []
   );
 
+  const handleTransformMultiEnd = useCallback(
+    (updates: TransformUpdateItem[]) => {
+      if (updates.length === 0) return;
+      const byId = new Map(updates.map((u) => [u.id, u]));
+      const now = Date.now();
+      const next = latestStateRef.current.objects.map((o) => {
+        const u = byId.get(o.id);
+        if (!u) return o;
+        return {
+          ...o,
+          position: { x: u.pos.x, y: u.pos.y, z: u.pos.z },
+          rotation: { x: u.rot.x, y: u.rot.y, z: u.rot.z },
+          scale: { x: u.scale.x, y: u.scale.y, z: u.scale.z },
+          updatedAt: now,
+        };
+      });
+      commitObjects(
+        updates.length > 1 ? `Move ${updates.length} objects` : 'Place object',
+        next,
+        latestStateRef.current.selectedIds
+      );
+    },
+    [commitObjects]
+  );
+
+  const handleTransformMultiDrag = useCallback(
+    (updates: TransformUpdateItem[]) => {
+      if (updates.length === 0) return;
+      const byId = new Map(updates.map((u) => [u.id, u]));
+      setObjects((prev) =>
+        prev.map((o) => {
+          const u = byId.get(o.id);
+          if (!u) return o;
+          return { ...o, position: u.pos, rotation: u.rot, scale: u.scale };
+        })
+      );
+    },
+    []
+  );
+
   const handleMeasurePoint = useCallback(
     (pt: Vec3) => {
       if (!pendingMeasurePoint) {
@@ -1226,6 +1266,9 @@ export default function App() {
       } else if (e.key === '4' || e.key.toLowerCase() === 'r') {
         setMeasureMode(false);
         setTransformTool('scale');
+      } else if (e.key === '5' || e.key.toLowerCase() === 'p') {
+        setMeasureMode(false);
+        setTransformTool('place');
       } else if (e.key.toLowerCase() === 'f') {
         sceneManagerRef.current?.fitToView(
           latestStateRef.current.selectedIds.length > 0
@@ -1410,6 +1453,8 @@ export default function App() {
                 onSelectObject={handleSelectObject}
                 onTransformEnd={handleTransformEnd}
                 onTransformDrag={handleTransformDrag}
+                onTransformMultiEnd={handleTransformMultiEnd}
+                onTransformMultiDrag={handleTransformMultiDrag}
                 onMeasurePoint={handleMeasurePoint}
                 onCameraChange={(st) => {
                   setCameraState(st);

@@ -8,6 +8,7 @@ import {
   Magnet,
   Ruler,
   Eye,
+  MapPin,
 } from 'lucide-react';
 import type { SceneConfig, TransformTool, ViewMode } from '../../types/cad';
 import { UNIT_OPTIONS } from '../../utils/units';
@@ -50,6 +51,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   const tools: { id: TransformTool; label: string; icon: React.ReactNode }[] = [
     { id: 'select', label: 'Select', icon: <MousePointer2 className="w-4 h-4" /> },
     { id: 'move', label: 'Move', icon: <Move className="w-4 h-4" /> },
+    { id: 'place', label: 'Place', icon: <MapPin className="w-4 h-4" /> },
     { id: 'rotate', label: 'Rotate', icon: <RotateCw className="w-4 h-4" /> },
     { id: 'scale', label: 'Scale', icon: <Maximize className="w-4 h-4" /> },
   ];

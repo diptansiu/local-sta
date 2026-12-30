@@ -16,11 +16,21 @@ import type {
   ViewportQuality,
 } from '../types/cad';
 import { deserializeGeometry } from './GeometryFactory';
+import { computePlacementDelta } from './Placement';
+
+export interface TransformUpdateItem {
+  id: string;
+  pos: Vec3;
+  rot: Vec3;
+  scale: Vec3;
+}
 
 export interface SceneManagerCallbacks {
   onSelectObject: (id: string | null, additive: boolean) => void;
   onTransformEnd: (id: string, pos: Vec3, rot: Vec3, scale: Vec3) => void;
   onTransformDrag?: (id: string, pos: Vec3, rot: Vec3, scale: Vec3) => void;
+  onTransformMultiEnd?: (updates: TransformUpdateItem[]) => void;
+  onTransformMultiDrag?: (updates: TransformUpdateItem[]) => void;
   onMeasurePoint?: (point: Vec3) => void;
   onCameraChange?: (state: CameraState) => void;
   onContextLost?: () => void;
@@ -73,17 +83,26 @@ export class SceneManager {
   private selectionBoxes = new Map<string, THREE.BoxHelper>();
   private allBoundsBoxes = new Map<string, THREE.BoxHelper>();
   private measurementGroup = new THREE.Group();
+  private placeMarker: THREE.Group;
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   private selectedIds = new Set<string>();
   private primarySelectedId: string | null = null;
   private activeTool: TransformTool = 'select';
   private measureMode = false;
   private showBoundingBox = false;
+  private snapEnabled = false;
+  private snapStep = 1;
   private viewMode: ViewMode = 'solid-edges';
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
   private isDraggingGizmo = false;
+  private isDraggingPlace = false;
+  private activePlacePointerId: number | null = null;
+  private activePointerIds = new Set<number>();
+  private gizmoDragStartPrimaryPos = new THREE.Vector3();
+  private gizmoDragSiblings = new Map<string, THREE.Vector3>();
   private resizeObserver: ResizeObserver;
 
   // On-demand render & transition state
@@ -111,12 +130,16 @@ export class SceneManager {
   private readonly _center = new THREE.Vector3();
   private readonly _camDir = new THREE.Vector3();
   private readonly _tmpVec = new THREE.Vector3();
+  private readonly _planeHit = new THREE.Vector3();
 
   private cameraSaveTimer: number | null = null;
   private onContextLostBound: (e: Event) => void;
   private onContextRestoredBound: () => void;
   private onPointerDownBound: (e: PointerEvent) => void;
+  private onPointerMoveBound: (e: PointerEvent) => void;
   private onPointerUpBound: (e: PointerEvent) => void;
+  private onPointerCancelBound: (e: PointerEvent) => void;
+  private onPointerLeaveBound: () => void;
 
   constructor(container: HTMLElement, callbacks: SceneManagerCallbacks, theme: ThemeMode = 'amoled') {
     this.container = container;
@@ -220,6 +243,11 @@ export class SceneManager {
     // Measurement visuals
     this.scene.add(this.measurementGroup);
 
+    // Sandbox placement target reticle (ring + dot)
+    this.placeMarker = this.createPlaceMarker();
+    this.placeMarker.visible = false;
+    this.scene.add(this.placeMarker);
+
     // Controls
     this.orbitControls = new OrbitControls(this.getActiveCamera(), this.renderer.domElement);
     this.orbitControls.enableDamping = !this.isSoftwareGl;
@@ -252,16 +280,37 @@ export class SceneManager {
       const dragging = Boolean(ev.value);
       this.isDraggingGizmo = dragging;
       this.orbitControls.enabled = !dragging;
-      if (!dragging && this.primarySelectedId) {
-        const mesh = this.objectMeshes.get(this.primarySelectedId);
-        if (mesh) {
-          this.callbacks.onTransformEnd(
-            this.primarySelectedId,
-            { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
-            { x: mesh.rotation.x, y: mesh.rotation.y, z: mesh.rotation.z },
-            { x: mesh.scale.x, y: mesh.scale.y, z: mesh.scale.z }
-          );
+      if (dragging && this.primarySelectedId) {
+        const primaryMesh = this.objectMeshes.get(this.primarySelectedId);
+        if (primaryMesh) {
+          this.gizmoDragStartPrimaryPos.copy(primaryMesh.position);
+          this.gizmoDragSiblings.clear();
+          if (this.activeTool === 'move') {
+            for (const id of this.selectedIds) {
+              if (id === this.primarySelectedId) continue;
+              const sibling = this.objectMeshes.get(id);
+              if (sibling && sibling.visible && !sibling.userData.locked) {
+                this.gizmoDragSiblings.set(id, sibling.position.clone());
+              }
+            }
+          }
         }
+      } else if (!dragging && this.primarySelectedId) {
+        if (this.gizmoDragSiblings.size > 0 && this.callbacks.onTransformMultiEnd) {
+          const updates = this.collectTransformUpdates(this.getUnlockedSelectedIds());
+          if (updates.length > 0) this.callbacks.onTransformMultiEnd(updates);
+        } else {
+          const mesh = this.objectMeshes.get(this.primarySelectedId);
+          if (mesh) {
+            this.callbacks.onTransformEnd(
+              this.primarySelectedId,
+              { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
+              { x: mesh.rotation.x, y: mesh.rotation.y, z: mesh.rotation.z },
+              { x: mesh.scale.x, y: mesh.scale.y, z: mesh.scale.z }
+            );
+          }
+        }
+        this.gizmoDragSiblings.clear();
       }
       this.requestRender();
     });
@@ -270,17 +319,24 @@ export class SceneManager {
       if (this.primarySelectedId) {
         const mesh = this.objectMeshes.get(this.primarySelectedId);
         if (mesh) {
-          const boxHelper = this.selectionBoxes.get(this.primarySelectedId);
-          boxHelper?.update();
-          const allBox = this.allBoundsBoxes.get(this.primarySelectedId);
-          allBox?.update();
-          const edges = this.edgeLines.get(this.primarySelectedId);
-          if (edges) {
-            edges.position.copy(mesh.position);
-            edges.rotation.copy(mesh.rotation);
-            edges.scale.copy(mesh.scale);
-          }
-          if (this.isDraggingGizmo) {
+          this.syncHelpersForObject(this.primarySelectedId, mesh);
+
+          if (this.isDraggingGizmo && this.gizmoDragSiblings.size > 0) {
+            const dx = mesh.position.x - this.gizmoDragStartPrimaryPos.x;
+            const dy = mesh.position.y - this.gizmoDragStartPrimaryPos.y;
+            const dz = mesh.position.z - this.gizmoDragStartPrimaryPos.z;
+            for (const [id, startPos] of this.gizmoDragSiblings.entries()) {
+              const sib = this.objectMeshes.get(id);
+              if (!sib) continue;
+              sib.position.set(startPos.x + dx, startPos.y + dy, startPos.z + dz);
+              this.syncHelpersForObject(id, sib);
+            }
+            if (this.callbacks.onTransformMultiDrag) {
+              this.callbacks.onTransformMultiDrag(
+                this.collectTransformUpdates(this.getUnlockedSelectedIds())
+              );
+            }
+          } else if (this.isDraggingGizmo) {
             this.callbacks.onTransformDrag?.(
               this.primarySelectedId,
               { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
@@ -297,9 +353,85 @@ export class SceneManager {
 
     // Events
     this.onPointerDownBound = (e) => {
+      this.activePointerIds.add(e.pointerId);
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+
+      // If a second finger touches during a Place drag (pinch/zoom on iPad), yield to OrbitControls
+      if (this.activePointerIds.size > 1 && this.isDraggingPlace) {
+        this.finishPlaceDrag(true);
+        return;
+      }
+
+      if (
+        this.activeTool === 'place' &&
+        !this.measureMode &&
+        this.activePointerIds.size === 1 &&
+        e.button === 0 &&
+        !(e.shiftKey || e.metaKey || e.ctrlKey)
+      ) {
+        const unlockedIds = this.getUnlockedSelectedIds();
+        if (unlockedIds.length > 0 && this.hitsAnyObject(e, unlockedIds)) {
+          this.isDraggingPlace = true;
+          this.activePlacePointerId = e.pointerId;
+          this.orbitControls.enabled = false;
+          this.renderer.domElement.style.cursor = 'grabbing';
+          try {
+            this.renderer.domElement.setPointerCapture(e.pointerId);
+          } catch {
+            // Optional pointer capture
+          }
+          const hit = this.raycastSandboxTarget(e, new Set(unlockedIds));
+          if (hit) {
+            this.updatePlaceMarker(hit);
+          }
+          this.requestRender();
+        }
+      }
     };
+
+    this.onPointerMoveBound = (e) => {
+      if (this.activeTool !== 'place' || this.measureMode) {
+        if (this.placeMarker.visible) {
+          this.placeMarker.visible = false;
+          this.requestRender();
+        }
+        return;
+      }
+
+      const unlockedIds = this.getUnlockedSelectedIds();
+      const exclude = new Set(unlockedIds);
+
+      if (this.isDraggingPlace && e.pointerId === this.activePlacePointerId) {
+        const hit = this.raycastSandboxTarget(e, exclude);
+        if (hit) {
+          this.updatePlaceMarker(hit);
+          this.moveSelectedToSandboxPoint(hit, unlockedIds, false);
+        }
+        return;
+      }
+
+      if (e.pointerType === 'mouse' && unlockedIds.length > 0) {
+        const hit = this.raycastSandboxTarget(e, exclude);
+        if (hit) {
+          this.updatePlaceMarker(hit);
+          const hoveringSelected = this.hitsAnyObject(e, unlockedIds);
+          this.renderer.domElement.style.cursor = hoveringSelected ? 'grab' : 'crosshair';
+        } else {
+          this.placeMarker.visible = false;
+          this.renderer.domElement.style.cursor = 'crosshair';
+        }
+        this.requestRender();
+      }
+    };
+
     this.onPointerUpBound = (e) => {
+      this.activePointerIds.delete(e.pointerId);
+
+      if (this.isDraggingPlace && e.pointerId === this.activePlacePointerId) {
+        this.finishPlaceDrag(false);
+        return;
+      }
+
       if (this.isDraggingGizmo) return;
       const dist = Math.hypot(
         e.clientX - this.pointerDownPos.x,
@@ -308,6 +440,21 @@ export class SceneManager {
       if (dist > 6) return; // Ignore orbit drags
       this.handleCanvasTap(e);
     };
+
+    this.onPointerCancelBound = (e) => {
+      this.activePointerIds.delete(e.pointerId);
+      if (this.isDraggingPlace && e.pointerId === this.activePlacePointerId) {
+        this.finishPlaceDrag(true);
+      }
+    };
+
+    this.onPointerLeaveBound = () => {
+      if (!this.isDraggingPlace && this.placeMarker.visible) {
+        this.placeMarker.visible = false;
+        this.requestRender();
+      }
+    };
+
     this.onContextLostBound = (e) => {
       e.preventDefault();
       this.callbacks.onContextLost?.();
@@ -318,7 +465,10 @@ export class SceneManager {
     };
 
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.addEventListener('pointerup', this.onPointerUpBound);
+    this.renderer.domElement.addEventListener('pointercancel', this.onPointerCancelBound);
+    this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeaveBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound);
 
@@ -342,6 +492,219 @@ export class SceneManager {
     group.add(mkLine(new THREE.Vector3(0, length, 0), 0x10b981));      // Y green
     group.add(mkLine(new THREE.Vector3(0, 0.05, length), 0x3b82f6)); // Z blue
     return group;
+  }
+
+  private createPlaceMarker(): THREE.Group {
+    const group = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(4.2, 5.4, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.renderOrder = 95;
+
+    const dotGeo = new THREE.CircleGeometry(1.1, 16);
+    dotGeo.rotateX(-Math.PI / 2);
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const dot = new THREE.Mesh(dotGeo, dotMat);
+    dot.renderOrder = 96;
+
+    group.add(ring, dot);
+    return group;
+  }
+
+  private syncHelpersForObject(id: string, mesh: THREE.Mesh): void {
+    this.selectionBoxes.get(id)?.update();
+    this.allBoundsBoxes.get(id)?.update();
+    const edges = this.edgeLines.get(id);
+    if (edges) {
+      edges.position.copy(mesh.position);
+      edges.rotation.copy(mesh.rotation);
+      edges.scale.copy(mesh.scale);
+    }
+  }
+
+  private getUnlockedSelectedIds(): string[] {
+    const out: string[] = [];
+    for (const id of this.selectedIds) {
+      const mesh = this.objectMeshes.get(id);
+      if (mesh && mesh.visible && !mesh.userData.locked) {
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  private collectTransformUpdates(ids: string[]): TransformUpdateItem[] {
+    const updates: TransformUpdateItem[] = [];
+    for (const id of ids) {
+      const mesh = this.objectMeshes.get(id);
+      if (!mesh) continue;
+      updates.push({
+        id,
+        pos: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
+        rot: { x: mesh.rotation.x, y: mesh.rotation.y, z: mesh.rotation.z },
+        scale: { x: mesh.scale.x, y: mesh.scale.y, z: mesh.scale.z },
+      });
+    }
+    return updates;
+  }
+
+  private updatePointerFromEvent(event: PointerEvent): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.getActiveCamera());
+    return true;
+  }
+
+  private hitsAnyObject(event: PointerEvent, ids: string[]): boolean {
+    if (!this.updatePointerFromEvent(event)) return false;
+    const targets: THREE.Mesh[] = [];
+    for (const id of ids) {
+      const m = this.objectMeshes.get(id);
+      if (m && m.visible) targets.push(m);
+    }
+    if (targets.length === 0) return false;
+    return this.raycaster.intersectObjects(targets, false).length > 0;
+  }
+
+  private raycastSandboxTarget(event: PointerEvent, excludeIds: Set<string>): Vec3 | null {
+    if (!this.updatePointerFromEvent(event)) return null;
+
+    // 1. Prefer placing on top of / against other visible models in the sandbox
+    const otherMeshes: THREE.Mesh[] = [];
+    this.objectMeshes.forEach((mesh, id) => {
+      if (mesh.visible && !excludeIds.has(id)) otherMeshes.push(mesh);
+    });
+    if (otherMeshes.length > 0) {
+      const hits = this.raycaster.intersectObjects(otherMeshes, false);
+      if (hits.length > 0) {
+        const p = hits[0].point;
+        return { x: p.x, y: p.y, z: p.z };
+      }
+    }
+
+    // 2. Otherwise intersect the infinite horizontal ground plane (y = 0) anywhere in the sandbox
+    const hitPoint = this.raycaster.ray.intersectPlane(this.groundPlane, this._planeHit);
+    if (!hitPoint) return null;
+    return { x: hitPoint.x, y: 0, z: hitPoint.z };
+  }
+
+  private updatePlaceMarker(point: Vec3): void {
+    const safeStep = this.snapStep > 0 ? this.snapStep : 1;
+    const x = this.snapEnabled ? Math.round(point.x / safeStep) * safeStep : point.x;
+    const z = this.snapEnabled ? Math.round(point.z / safeStep) * safeStep : point.z;
+    this.placeMarker.position.set(x, point.y + 0.08, z);
+    this.placeMarker.visible = true;
+  }
+
+  private moveSelectedToSandboxPoint(target: Vec3, ids: string[], commit: boolean): void {
+    if (ids.length === 0) return;
+
+    this._box.makeEmpty();
+    for (const id of ids) {
+      const m = this.objectMeshes.get(id);
+      if (m) {
+        m.updateMatrixWorld(true);
+        this._box.expandByObject(m);
+      }
+    }
+    if (this._box.isEmpty()) return;
+
+    this._box.getCenter(this._center);
+    const delta = computePlacementDelta(
+      target,
+      { x: this._center.x, z: this._center.z },
+      this._box.min.y,
+      this.snapEnabled,
+      this.snapStep
+    );
+
+    for (const id of ids) {
+      const m = this.objectMeshes.get(id);
+      if (!m) continue;
+      m.position.set(m.position.x + delta.x, m.position.y + delta.y, m.position.z + delta.z);
+      this.syncHelpersForObject(id, m);
+    }
+
+    const updates = this.collectTransformUpdates(ids);
+    if (commit) {
+      if (updates.length > 1 && this.callbacks.onTransformMultiEnd) {
+        this.callbacks.onTransformMultiEnd(updates);
+      } else if (updates.length === 1) {
+        const u = updates[0];
+        this.callbacks.onTransformEnd(u.id, u.pos, u.rot, u.scale);
+      }
+    } else if (updates.length > 1 && this.callbacks.onTransformMultiDrag) {
+      this.callbacks.onTransformMultiDrag(updates);
+    } else if (updates.length === 1) {
+      const u = updates[0];
+      this.callbacks.onTransformDrag?.(u.id, u.pos, u.rot, u.scale);
+    }
+    this.requestRender();
+  }
+
+  private finishPlaceDrag(cancelled: boolean): void {
+    const pointerId = this.activePlacePointerId;
+    this.isDraggingPlace = false;
+    this.activePlacePointerId = null;
+    this.orbitControls.enabled = true;
+    this.renderer.domElement.style.cursor =
+      this.activeTool === 'place' ? 'crosshair' : 'default';
+
+    if (pointerId !== null) {
+      try {
+        this.renderer.domElement.releasePointerCapture(pointerId);
+      } catch {
+        // Ignore if capture already released
+      }
+    }
+
+    if (!cancelled) {
+      const unlockedIds = this.getUnlockedSelectedIds();
+      const updates = this.collectTransformUpdates(unlockedIds);
+      if (updates.length > 1 && this.callbacks.onTransformMultiEnd) {
+        this.callbacks.onTransformMultiEnd(updates);
+      } else if (updates.length === 1) {
+        const u = updates[0];
+        this.callbacks.onTransformEnd(u.id, u.pos, u.rot, u.scale);
+      }
+    }
+    this.requestRender();
+  }
+
+  dropSelectedToBed(): boolean {
+    const unlockedIds = this.getUnlockedSelectedIds();
+    if (unlockedIds.length === 0) return false;
+    this._box.makeEmpty();
+    for (const id of unlockedIds) {
+      const m = this.objectMeshes.get(id);
+      if (m) {
+        m.updateMatrixWorld(true);
+        this._box.expandByObject(m);
+      }
+    }
+    if (this._box.isEmpty()) return false;
+    this._box.getCenter(this._center);
+    this.moveSelectedToSandboxPoint(
+      { x: this._center.x, y: 0, z: this._center.z },
+      unlockedIds,
+      true
+    );
+    return true;
   }
 
   private getActiveCamera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
@@ -420,8 +783,10 @@ export class SceneManager {
     this.bedPlane.visible = config.gridVisible;
     this.axesGroup.visible = config.axesVisible;
 
+    this.snapEnabled = config.snapEnabled;
+    this.snapStep = Math.max(0.1, config.snapStep);
     if (config.snapEnabled) {
-      this.transformControls.setTranslationSnap(Math.max(0.1, config.snapStep));
+      this.transformControls.setTranslationSnap(this.snapStep);
       this.transformControls.setRotationSnap(THREE.MathUtils.degToRad(Math.max(1, config.rotateSnapDeg)));
       this.transformControls.setScaleSnap(0.05);
     } else {
@@ -476,6 +841,13 @@ export class SceneManager {
 
   setTransformTool(tool: TransformTool): void {
     this.activeTool = tool;
+    if (tool !== 'place') {
+      if (this.isDraggingPlace) this.finishPlaceDrag(true);
+      this.placeMarker.visible = false;
+      this.renderer.domElement.style.cursor = this.measureMode ? 'crosshair' : 'default';
+    } else if (!this.measureMode) {
+      this.renderer.domElement.style.cursor = 'crosshair';
+    }
     if (tool === 'move') this.transformControls.setMode('translate');
     else if (tool === 'rotate') this.transformControls.setMode('rotate');
     else if (tool === 'scale') this.transformControls.setMode('scale');
@@ -860,6 +1232,7 @@ export class SceneManager {
     if (
       this.measureMode ||
       this.activeTool === 'select' ||
+      this.activeTool === 'place' ||
       !this.primarySelectedId
     ) {
       this.transformControls.detach();
@@ -888,6 +1261,36 @@ export class SceneManager {
       if (hits.length > 0) {
         const p = hits[0].point;
         this.callbacks.onMeasurePoint?.({ x: p.x, y: p.y, z: p.z });
+      }
+      return;
+    }
+
+    if (this.activeTool === 'place') {
+      const unlockedIds = this.getUnlockedSelectedIds();
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+
+      if (additive && hits.length > 0) {
+        const id = String(hits[0].object.userData.id);
+        this.callbacks.onSelectObject(id, true);
+        return;
+      }
+
+      // If nothing unlocked is selected, allow tapping a model to pick it up
+      if (unlockedIds.length === 0) {
+        if (hits.length > 0) {
+          const id = String(hits[0].object.userData.id);
+          this.callbacks.onSelectObject(id, false);
+        } else {
+          this.callbacks.onSelectObject(null, false);
+        }
+        return;
+      }
+
+      // Tap anywhere in the sandbox (ground plane or another object) to place selected object(s)
+      const target = this.raycastSandboxTarget(event, new Set(unlockedIds));
+      if (target) {
+        this.updatePlaceMarker(target);
+        this.moveSelectedToSandboxPoint(target, unlockedIds, true);
       }
       return;
     }
@@ -1020,7 +1423,10 @@ export class SceneManager {
 
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUpBound);
+    this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancelBound);
+    this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeaveBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
 
@@ -1055,6 +1461,14 @@ export class SceneManager {
     });
     this.measurementGroup.traverse((child) => {
       if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+        child.geometry.dispose();
+        const m = child.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m.dispose();
+      }
+    });
+    this.placeMarker.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
         child.geometry.dispose();
         const m = child.material;
         if (Array.isArray(m)) m.forEach((x) => x.dispose());

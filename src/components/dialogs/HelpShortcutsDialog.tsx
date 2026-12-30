@@ -11,6 +11,7 @@ const SHORTCUTS = [
   ['2 / W', 'Move Gizmo'],
   ['3 / E', 'Rotate Gizmo'],
   ['4 / R', 'Scale Gizmo'],
+  ['5 / P', 'Place Anywhere in Sandbox'],
   ['F', 'Fit selected or scene to view'],
   ['Cmd/Ctrl + Z', 'Undo last edit'],
   ['Cmd/Ctrl + Shift + Z', 'Redo edit'],
@@ -53,6 +54,7 @@ export const HelpShortcutsDialog: React.FC<HelpShortcutsDialogProps> = ({ open, 
             <li>One finger drag on viewport: Orbit camera around model.</li>
             <li>Two finger pinch / drag: Zoom and pan the workspace.</li>
             <li>Tap an object: Select it (drag gizmo arrows to move, rotate, or scale).</li>
+            <li>Place mode: Drag a selected model to slide it freely, or tap anywhere in the sandbox (or atop another model) to place it.</li>
           </ul>
         </div>
 

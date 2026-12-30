@@ -29,6 +29,13 @@ import { deserializeProjectFromFile, serializeProjectToFile } from './Serializat
 import { CommandManager } from '../history/CommandManager';
 import { formatBytes } from '../utils/units';
 import {
+  applyTranslationDelta,
+  clampSandboxCoord,
+  computePlacementDelta,
+  MAX_SANDBOX_COORD,
+  snapValue,
+} from './Placement';
+import {
   DEFAULT_CAMERA_STATE,
   DEFAULT_SCENE_CONFIG,
   type ProjectRecord,
@@ -549,4 +556,45 @@ test('serialization & units: rejects unaligned/mismatched buffers and formats GB
   );
 
   assert.equal(formatBytes(1024 * 1024 * 1024 * 10.25), '10.25 GB');
+});
+
+test('sandbox placement: clamping, snapping, and multi-object flush delta', () => {
+  assert.equal(clampSandboxCoord(5000), MAX_SANDBOX_COORD);
+  assert.equal(clampSandboxCoord(-9999), -MAX_SANDBOX_COORD);
+  assert.equal(clampSandboxCoord(Number.NaN), 0);
+
+  assert.equal(snapValue(12.6, 5), 15);
+  assert.equal(snapValue(12.4, 5), 10);
+  assert.equal(snapValue(12.4, 0), 12.4);
+
+  // Place two objects centered at (10, 0) with minY = -5 onto snapped (23, 10, -18) step 5 => (25, 10, -20)
+  const delta = computePlacementDelta(
+    { x: 23, y: 10, z: -18 },
+    { x: 10, z: 0 },
+    -5,
+    true,
+    5
+  );
+  assert.deepEqual(delta, { x: 15, y: 15, z: -20 });
+
+  // Relative offset between multi-selected objects is preserved
+  const moved = applyTranslationDelta(
+    [
+      { id: 'a', position: { x: 0, y: 5, z: 0 } },
+      { id: 'b', position: { x: 20, y: 5, z: 0 } },
+    ],
+    delta
+  );
+  assert.deepEqual(moved[0].position, { x: 15, y: 20, z: -20 });
+  assert.deepEqual(moved[1].position, { x: 35, y: 20, z: -20 });
+
+  // Free placement (snap disabled) allows exact non-grid coordinates anywhere beyond build plate
+  const freeDelta = computePlacementDelta(
+    { x: 312.5, y: 0, z: -245.25 },
+    { x: 0, z: 0 },
+    0,
+    false,
+    5
+  );
+  assert.deepEqual(freeDelta, { x: 312.5, y: 0, z: -245.25 });
 });

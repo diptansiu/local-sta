@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Maximize2, Ruler, AlertTriangle, Expand, Shrink } from 'lucide-react';
-import { SceneManager } from '../../engine/SceneManager';
+import { RotateCcw, Maximize2, Ruler, AlertTriangle, Expand, Shrink, MapPin } from 'lucide-react';
+import { SceneManager, type TransformUpdateItem } from '../../engine/SceneManager';
 import type {
   CameraPreset,
   CameraProjection,
@@ -31,6 +31,8 @@ interface Viewport3DProps {
   onSelectObject: (id: string | null, additive: boolean) => void;
   onTransformEnd: (id: string, pos: Vec3, rot: Vec3, scale: Vec3) => void;
   onTransformDrag: (id: string, pos: Vec3, rot: Vec3, scale: Vec3) => void;
+  onTransformMultiEnd?: (updates: TransformUpdateItem[]) => void;
+  onTransformMultiDrag?: (updates: TransformUpdateItem[]) => void;
   onMeasurePoint: (point: Vec3) => void;
   onCameraChange: (state: CameraState) => void;
   onToggleProjection: () => void;
@@ -53,6 +55,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onSelectObject,
   onTransformEnd,
   onTransformDrag,
+  onTransformMultiEnd,
+  onTransformMultiDrag,
   onMeasurePoint,
   onCameraChange,
   onToggleProjection,
@@ -108,6 +112,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     onSelectObject,
     onTransformEnd,
     onTransformDrag,
+    onTransformMultiEnd,
+    onTransformMultiDrag,
     onMeasurePoint,
     onCameraChange,
   });
@@ -115,6 +121,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     onSelectObject,
     onTransformEnd,
     onTransformDrag,
+    onTransformMultiEnd,
+    onTransformMultiDrag,
     onMeasurePoint,
     onCameraChange,
   };
@@ -133,6 +141,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             callbacksRef.current.onTransformEnd(id, pos, rot, scale),
           onTransformDrag: (id, pos, rot, scale) =>
             callbacksRef.current.onTransformDrag(id, pos, rot, scale),
+          onTransformMultiEnd: (updates) =>
+            callbacksRef.current.onTransformMultiEnd?.(updates),
+          onTransformMultiDrag: (updates) =>
+            callbacksRef.current.onTransformMultiDrag?.(updates),
           onMeasurePoint: (pt) => callbacksRef.current.onMeasurePoint(pt),
           onCameraChange: (st) => callbacksRef.current.onCameraChange(st),
           onContextLost: () => setContextLost(true),
@@ -293,6 +305,34 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           )}
         </div>
       )}
+
+      {/* Place anywhere in sandbox hint overlay */}
+      {!measureMode && transformTool === 'place' && (() => {
+        const selectedObjects = objects.filter((o) => selectedIds.includes(o.id));
+        const unlockedCount = selectedObjects.filter((o) => !o.locked).length;
+        const lockedOnly = selectedObjects.length > 0 && unlockedCount === 0;
+        return (
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs shadow-lg max-w-[calc(100%-2rem)]">
+            <MapPin className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <span className="text-[var(--text-secondary)] truncate">
+              {selectedObjects.length === 0
+                ? 'Tap a model to select, then drag or tap anywhere to place'
+                : lockedOnly
+                ? 'Selected model is locked — unlock it to move or place'
+                : `${unlockedCount > 1 ? `${unlockedCount} models · ` : ''}Drag model to move or tap anywhere in sandbox to place`}
+            </span>
+            {unlockedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => sceneManagerRef.current?.dropSelectedToBed()}
+                className="text-[var(--accent-primary)] hover:underline cursor-pointer font-medium whitespace-nowrap shrink-0"
+              >
+                Drop Y=0
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Empty scene helper */}
       {objects.length === 0 && !initError && (

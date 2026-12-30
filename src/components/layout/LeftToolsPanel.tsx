@@ -22,6 +22,7 @@ import {
   Ruler,
   Eye,
   Move,
+  MapPin,
   Sliders,
 } from 'lucide-react';
 import type {
@@ -671,8 +672,8 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
         {activeCategory === 'transform' && (
           <>
             <h2 className="text-xs font-semibold text-[var(--text-primary)]">Gizmo Mode</h2>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['move', 'rotate', 'scale'] as TransformTool[]).map((tool) => (
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['move', 'place', 'rotate', 'scale'] as TransformTool[]).map((tool) => (
                 <button
                   key={tool}
                   type="button"
@@ -683,7 +684,7 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
                       : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  {tool}
+                  {tool === 'place' ? 'Place Free' : tool}
                 </button>
               ))}
             </div>
@@ -708,6 +709,18 @@ export const LeftToolsPanel: React.FC<LeftToolsPanelProps> = ({
 
             <div className="border-t border-[var(--border-hairline)] pt-3 space-y-1.5">
               <h3 className="text-xs font-semibold text-[var(--text-primary)]">Placement</h3>
+              <button
+                type="button"
+                onClick={() => onSelectTransformTool('place')}
+                className={`flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-xs font-medium cursor-pointer ${
+                  transformTool === 'place'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                Place Anywhere in Sandbox
+              </button>
               <button
                 type="button"
                 disabled={!primary}
