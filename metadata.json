@@ -2,5 +2,7 @@
   "name": "Local STL Studio",
   "description": "Offline-first 3D modeling studio, STL editor, generator, and boolean CAD workspace built for iPad and desktop browsers.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
