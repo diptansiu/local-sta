@@ -191,9 +191,29 @@ self.addEventListener('message', (event) => {
     const extraUrls = Array.isArray(data.urls) ? data.urls : [];
     event.waitUntil(
       (async () => {
-        await caches.delete(CACHE_NAME);
-        const cache = await caches.open(CACHE_NAME);
-        await cacheUrls(cache, [...PRECACHE_ASSETS, ...extraUrls], true);
+        const stagingName = `${CACHE_NAME}-staging`;
+        const staging = await caches.open(stagingName);
+        await cacheUrls(staging, [...PRECACHE_ASSETS, ...extraUrls], true);
+        const stagedKeys = await staging.keys();
+
+        if (stagedKeys.length > 0) {
+          const live = await caches.open(CACHE_NAME);
+          const stagedUrlSet = new Set(stagedKeys.map((k) => k.url));
+          await Promise.all(
+            stagedKeys.map(async (req) => {
+              const res = await staging.match(req);
+              if (res) await live.put(req, res);
+            })
+          );
+          const oldKeys = await live.keys();
+          await Promise.all(
+            oldKeys
+              .filter((k) => !stagedUrlSet.has(k.url))
+              .map((k) => live.delete(k))
+          );
+        }
+        await caches.delete(stagingName);
+
         const status = await computeCacheStatus();
         if (port) port.postMessage({ ...status, type: 'CACHE_REBUILT' });
         await broadcastToClients({ ...status, type: 'CACHE_STATUS' });

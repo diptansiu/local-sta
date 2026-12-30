@@ -186,7 +186,8 @@ export function validateMesh(
     triCount > 0 &&
     !hasInvalidNumbers &&
     openEdgeCount === 0 &&
-    nonManifoldEdgeCount === 0;
+    nonManifoldEdgeCount === 0 &&
+    inconsistentNormalEdgeCount === 0;
 
   const warnings: string[] = [];
   if (hasInvalidNumbers) warnings.push('Contains NaN or infinite vertex coordinates.');

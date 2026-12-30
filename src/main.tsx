@@ -10,7 +10,15 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './pwa/installManager';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary
+    title="Local STL Studio encountered an error"
+    description="Your local projects remain safely stored in IndexedDB on this device. Retry or reload to resume."
+  >
+    <App />
+  </ErrorBoundary>
+);
 
 registerServiceWorker();

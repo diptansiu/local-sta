@@ -106,8 +106,8 @@ export function parseSTLBuffer(
     throw new Error('STL file contains zero valid triangles.');
   }
 
-  // Validate finite coordinates
-  for (let i = 0; i < Math.min(posAttr.count, 3000); i++) {
+  // Validate finite coordinates across the entire imported mesh
+  for (let i = 0; i < posAttr.count; i++) {
     if (
       !Number.isFinite(posAttr.getX(i)) ||
       !Number.isFinite(posAttr.getY(i)) ||
@@ -257,6 +257,16 @@ export function exportToSTLData(
   if (triangleCount < 1) {
     combined.dispose();
     throw new Error('Export rejected: resulting mesh contains zero triangles.');
+  }
+  for (let i = 0; i < posAttr.count; i++) {
+    if (
+      !Number.isFinite(posAttr.getX(i)) ||
+      !Number.isFinite(posAttr.getY(i)) ||
+      !Number.isFinite(posAttr.getZ(i))
+    ) {
+      combined.dispose();
+      throw new Error('Export rejected: geometry contains NaN or infinite coordinates.');
+    }
   }
 
   const mesh = new THREE.Mesh(combined);

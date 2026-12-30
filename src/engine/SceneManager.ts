@@ -67,6 +67,7 @@ export class SceneManager {
 
   private objectMeshes = new Map<string, THREE.Mesh>();
   private standardMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private envTarget: THREE.WebGLRenderTarget | null = null;
   private normalMaterial: THREE.MeshNormalMaterial;
   private edgeLines = new Map<string, THREE.LineSegments>();
   private selectionBoxes = new Map<string, THREE.BoxHelper>();
@@ -149,8 +150,8 @@ export class SceneManager {
 
     // Procedural studio reflection environment
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = envTarget.texture;
+    this.envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envTarget.texture;
     pmrem.dispose();
 
     // Cameras
@@ -695,7 +696,7 @@ export class SceneManager {
         mesh = new THREE.Mesh(geo, this.viewMode === 'normal' ? this.normalMaterial : stdMat);
         mesh.castShadow = !this.isSoftwareGl;
         mesh.receiveShadow = !this.isSoftwareGl;
-        mesh.userData = { id: obj.id, locked: obj.locked, __geoRef: obj.geometry };
+        mesh.userData = { id: obj.id, locked: obj.locked, __geoRef: obj.geometry, __opacity: obj.material.opacity };
         this.scene.add(mesh);
         this.objectMeshes.set(obj.id, mesh);
 
@@ -714,6 +715,7 @@ export class SceneManager {
         }
       } else {
         mesh.userData.locked = obj.locked;
+        mesh.userData.__opacity = obj.material.opacity;
         this.updateMaterial(mesh, obj, selectedIds.includes(obj.id));
       }
 
@@ -804,9 +806,11 @@ export class SceneManager {
           stdMat.opacity = 0.58;
           stdMat.depthWrite = false;
         } else {
-          stdMat.transparent = false;
-          stdMat.opacity = 1;
-          stdMat.depthWrite = true;
+          const rawOp = typeof mesh.userData.__opacity === 'number' ? mesh.userData.__opacity : 1;
+          const op = Math.max(0.1, Math.min(1, rawOp));
+          stdMat.transparent = op < 0.99;
+          stdMat.opacity = op;
+          stdMat.depthWrite = op >= 0.99;
         }
         stdMat.emissive.setHex(isSelected ? 0x062936 : 0x000000);
         stdMat.emissiveIntensity = isSelected ? 0.22 : 0;
@@ -1037,6 +1041,28 @@ export class SceneManager {
     this.allBoundsBoxes.forEach((b) => b.dispose());
     this.bedPlane.geometry.dispose();
     (this.bedPlane.material as THREE.Material).dispose();
+    this.gridHelper.geometry.dispose();
+    const gm = this.gridHelper.material;
+    if (Array.isArray(gm)) gm.forEach((m) => m.dispose());
+    else gm.dispose();
+    this.axesGroup.traverse((child) => {
+      if (child instanceof THREE.Line) {
+        child.geometry.dispose();
+        const m = child.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m.dispose();
+      }
+    });
+    this.measurementGroup.traverse((child) => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+        child.geometry.dispose();
+        const m = child.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m.dispose();
+      }
+    });
+    this.envTarget?.dispose();
+    this.scene.environment = null;
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

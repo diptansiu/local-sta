@@ -3,12 +3,7 @@ import { X, Sun, Moon, Layers, HardDrive, RefreshCw, CheckCircle2 } from 'lucide
 import type { AppSettings, ThemeMode } from '../../types/cad';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { useLocalCacheStatus } from '../../pwa/installManager';
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+import { formatBytes } from '../../utils/units';
 
 interface AppSettingsDialogProps {
   open: boolean;

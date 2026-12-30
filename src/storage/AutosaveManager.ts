@@ -32,38 +32,47 @@ export class AutosaveManager {
     }, this.intervalMs);
   }
 
+  private activeFlush: Promise<boolean> | null = null;
+
   async flush(explicitProject?: ProjectRecord): Promise<boolean> {
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
     }
-    const target = explicitProject ?? this.pendingProject;
-    if (!target) return true;
-    this.pendingProject = null;
-
-    if (this.isSaving) {
-      // Queue another pass once the current transaction resolves
-      this.pendingProject = target;
-      return false;
+    if (explicitProject) {
+      this.pendingProject = explicitProject;
     }
-
-    this.isSaving = true;
-    this.onStatus('saving');
-    try {
-      await projectRepository.save(target);
-      this.isSaving = false;
-      if (this.pendingProject) {
-        void this.flush();
-      } else {
-        this.onStatus('saved');
-      }
+    if (!this.pendingProject && !this.activeFlush) {
       return true;
-    } catch (err) {
-      this.isSaving = false;
-      const msg = err instanceof Error ? err.message : 'IndexedDB transaction failed.';
-      this.onStatus('error', msg);
-      return false;
     }
+    if (this.activeFlush) {
+      return this.activeFlush;
+    }
+
+    const run = async (): Promise<boolean> => {
+      this.isSaving = true;
+      let ok = true;
+      try {
+        while (this.pendingProject) {
+          const target = this.pendingProject;
+          this.pendingProject = null;
+          this.onStatus('saving');
+          await projectRepository.save(target);
+        }
+        this.onStatus('saved');
+      } catch (err) {
+        ok = false;
+        const msg = err instanceof Error ? err.message : 'IndexedDB transaction failed.';
+        this.onStatus('error', msg);
+      } finally {
+        this.isSaving = false;
+        this.activeFlush = null;
+      }
+      return ok;
+    };
+
+    this.activeFlush = run();
+    return this.activeFlush;
   }
 
   cancel(): void {

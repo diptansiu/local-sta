@@ -79,6 +79,7 @@ import { HelpShortcutsDialog } from './components/dialogs/HelpShortcutsDialog';
 import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
 import { StorageManagerDialog } from './components/dialogs/StorageManagerDialog';
 import { ToastContainer } from './components/common/ToastContainer';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 function applyThemeClass(theme: ThemeMode): void {
   const root = document.documentElement;
@@ -205,6 +206,25 @@ export default function App() {
   useEffect(() => {
     autosaveRef.current?.setIntervalMs(settings.autosaveIntervalMs);
   }, [settings.autosaveIntervalMs]);
+
+  // Flush pending IndexedDB autosave when switching apps or locking screen on iPadOS
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        const cur = latestStateRef.current.activeProject;
+        if (cur) {
+          void autosaveRef.current?.flush({
+            ...cur,
+            objects: latestStateRef.current.objects,
+            sceneConfig: latestStateRef.current.sceneConfig,
+            camera: latestStateRef.current.cameraState ?? cur.camera,
+          });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   useEffect(() => {
     applyThemeClass(settings.theme);
@@ -1368,47 +1388,53 @@ export default function App() {
               </div>
             )}
 
-            {/* Central 3D Viewport */}
-            <Viewport3D
-              objects={objects}
-              selectedIds={selectedIds}
-              sceneConfig={sceneConfig}
-              transformTool={transformTool}
-              projection={cameraState?.projection ?? 'perspective'}
-              theme={settings.theme}
-              viewportQuality={settings.viewportQuality}
-              measureMode={measureMode}
-              measurement={measurement}
-              pendingMeasurePoint={pendingMeasurePoint}
-              initialCamera={activeProject?.camera}
-              sceneManagerRef={sceneManagerRef}
-              onSelectObject={handleSelectObject}
-              onTransformEnd={handleTransformEnd}
-              onTransformDrag={handleTransformDrag}
-              onMeasurePoint={handleMeasurePoint}
-              onCameraChange={(st) => {
-                setCameraState(st);
-                scheduleSave(undefined, undefined, st);
-              }}
-              onToggleProjection={() => {
-                const nextProj =
-                  (cameraState?.projection ?? 'perspective') === 'perspective'
-                    ? 'orthographic'
-                    : 'perspective';
-                setCameraState((prev) => ({
-                  ...(prev ?? {
+            {/* Central 3D Viewport isolated in ErrorBoundary */}
+            <ErrorBoundary
+              compact
+              title="3D Viewport Error"
+              description="The rendering view encountered an error. Your project geometry remains safely stored locally."
+            >
+              <Viewport3D
+                objects={objects}
+                selectedIds={selectedIds}
+                sceneConfig={sceneConfig}
+                transformTool={transformTool}
+                projection={cameraState?.projection ?? 'perspective'}
+                theme={settings.theme}
+                viewportQuality={settings.viewportQuality}
+                measureMode={measureMode}
+                measurement={measurement}
+                pendingMeasurePoint={pendingMeasurePoint}
+                initialCamera={activeProject?.camera}
+                sceneManagerRef={sceneManagerRef}
+                onSelectObject={handleSelectObject}
+                onTransformEnd={handleTransformEnd}
+                onTransformDrag={handleTransformDrag}
+                onMeasurePoint={handleMeasurePoint}
+                onCameraChange={(st) => {
+                  setCameraState(st);
+                  scheduleSave(undefined, undefined, st);
+                }}
+                onToggleProjection={() => {
+                  const nextProj =
+                    (cameraState?.projection ?? 'perspective') === 'perspective'
+                      ? 'orthographic'
+                      : 'perspective';
+                  setCameraState((prev) => ({
+                    ...(prev ?? {
+                      projection: nextProj,
+                      position: { x: 85, y: 68, z: 95 },
+                      target: { x: 0, y: 12, z: 0 },
+                    }),
                     projection: nextProj,
-                    position: { x: 85, y: 68, z: 95 },
-                    target: { x: 0, y: 12, z: 0 },
-                  }),
-                  projection: nextProj,
-                }));
-              }}
-              onClearMeasurement={() => {
-                setMeasurement(null);
-                setPendingMeasurePoint(null);
-              }}
-            />
+                  }));
+                }}
+                onClearMeasurement={() => {
+                  setMeasurement(null);
+                  setPendingMeasurePoint(null);
+                }}
+              />
+            </ErrorBoundary>
 
             {/* Right Properties Panel */}
             {rightOpen && (

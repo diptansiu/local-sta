@@ -118,16 +118,19 @@ export function deserializeProjectFromFile(jsonText: string): ProjectRecord {
       throw new Error('Invalid .localstl project file: object missing geometry data.');
     }
     const posBytes = base64ToUint8(raw.geometry.positionsB64);
+    if (posBytes.byteLength % 4 !== 0) {
+      throw new Error('Invalid .localstl project file: vertex buffer byte length is not 32-bit aligned.');
+    }
     const positions = new Float32Array(
       posBytes.buffer,
       posBytes.byteOffset,
-      Math.floor(posBytes.byteLength / 4)
+      posBytes.byteLength / 4
     ).slice();
 
     if (positions.length % 3 !== 0) {
       throw new Error('Invalid .localstl project file: vertex buffer is not aligned to XYZ triplets.');
     }
-    for (let i = 0; i < Math.min(positions.length, 3000); i++) {
+    for (let i = 0; i < positions.length; i++) {
       if (!Number.isFinite(positions[i])) {
         throw new Error('Invalid .localstl project file: contains NaN or infinite coordinates.');
       }
@@ -136,23 +139,32 @@ export function deserializeProjectFromFile(jsonText: string): ProjectRecord {
     let normals: Float32Array | undefined;
     if (raw.geometry.normalsB64) {
       const nBytes = base64ToUint8(raw.geometry.normalsB64);
+      if (nBytes.byteLength % 4 !== 0) {
+        throw new Error('Invalid .localstl project file: normals buffer byte length is not 32-bit aligned.');
+      }
       normals = new Float32Array(
         nBytes.buffer,
         nBytes.byteOffset,
-        Math.floor(nBytes.byteLength / 4)
+        nBytes.byteLength / 4
       ).slice();
+      if (normals.length !== positions.length) {
+        throw new Error('Invalid .localstl project file: normals buffer length does not match vertices.');
+      }
     }
 
     let indices: Uint32Array | undefined;
     if (raw.geometry.indicesB64) {
       const iBytes = base64ToUint8(raw.geometry.indicesB64);
+      if (iBytes.byteLength % 4 !== 0) {
+        throw new Error('Invalid .localstl project file: index buffer byte length is not 32-bit aligned.');
+      }
       indices = new Uint32Array(
         iBytes.buffer,
         iBytes.byteOffset,
-        Math.floor(iBytes.byteLength / 4)
+        iBytes.byteLength / 4
       ).slice();
       const maxVert = positions.length / 3;
-      for (let i = 0; i < Math.min(indices.length, 3000); i++) {
+      for (let i = 0; i < indices.length; i++) {
         if (indices[i] >= maxVert) {
           throw new Error('Invalid .localstl project file: triangle index out of bounds.');
         }

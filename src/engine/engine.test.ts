@@ -27,6 +27,7 @@ import { validateMesh } from './MeshValidator';
 import { exportToSTLData, parseSTLBuffer } from './STLManager';
 import { deserializeProjectFromFile, serializeProjectToFile } from './Serialization';
 import { CommandManager } from '../history/CommandManager';
+import { formatBytes } from '../utils/units';
 import {
   DEFAULT_CAMERA_STATE,
   DEFAULT_SCENE_CONFIG,
@@ -432,4 +433,120 @@ test('command manager: real undo/redo isolates cloned geometries cleanly', () =>
   const checkGeo = deserializeGeometry(redone!.objects[0].geometry);
   assert.equal(validateMesh(checkGeo).triangleCount, 12);
   checkGeo.dispose();
+});
+
+test('multi-object STL export preserves world transforms across multiple objects', () => {
+  const gA = createPrimitiveGeometry('cube', { width: 10, height: 10, depth: 10 });
+  const gB = createPrimitiveGeometry('cube', { width: 10, height: 10, depth: 10 });
+  const objA = makeObject('m1', 'Left', gA, { x: -30, y: 5, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+  const objB = makeObject('m2', 'Right', gB, { x: 30, y: 5, z: 0 }, { x: 0, y: Math.PI / 4, z: 0 }, { x: 2, y: 1, z: 1 });
+  gA.dispose();
+  gB.dispose();
+
+  const exported = exportToSTLData([objA, objB], {
+    format: 'binary',
+    units: 'mm',
+    includeTransforms: true,
+  });
+  assert.equal(exported.triangleCount, 24);
+  const parsed = parseSTLBuffer(exported.binary!, {
+    centerModel: false,
+    restOnGround: false,
+    recalculateNormals: true,
+    sourceUnits: 'mm',
+  });
+  const report = validateMesh(parsed.geometry);
+  assert.ok(report.boundingBox.size.x > 65, 'combined X span should reflect both transformed objects');
+  parsed.geometry.dispose();
+});
+
+test('CSG edge cases: non-intersecting intersect throws cleanly; contained subtract succeeds', () => {
+  const gA = createPrimitiveGeometry('cube', { width: 20, height: 20, depth: 20 });
+  const gB = createPrimitiveGeometry('cube', { width: 10, height: 10, depth: 10 });
+  const objA = makeObject('a', 'Outer', gA, { x: 0, y: 0, z: 0 });
+  const farB = makeObject('b', 'Far', gB, { x: 100, y: 0, z: 0 });
+  const innerB = makeObject('c', 'Inner', gB, { x: 0, y: 0, z: 0 });
+
+  assert.throws(() => executeBooleanOperation(objA, farB, 'intersect'));
+
+  const hollow = executeBooleanOperation(objA, innerB, 'subtract');
+  const hReport = validateMesh(hollow.geometry);
+  assert.ok(hReport.triangleCount >= 24, 'hollowed cube should have outer + inner cavity faces');
+
+  [gA, gB, hollow.geometry].forEach((g) => g.dispose());
+});
+
+test('mesh validator: inconsistent face winding fails watertight check', () => {
+  const cube = createPrimitiveGeometry('cube', { width: 10, height: 10, depth: 10 });
+  const nonIdx = cube.index ? cube.toNonIndexed() : cube.clone();
+  cube.dispose();
+  const pos = nonIdx.getAttribute('position');
+  // Flip winding on just the first triangle
+  const x1 = pos.getX(1), y1 = pos.getY(1), z1 = pos.getZ(1);
+  pos.setXYZ(1, pos.getX(2), pos.getY(2), pos.getZ(2));
+  pos.setXYZ(2, x1, y1, z1);
+  pos.needsUpdate = true;
+
+  const report = validateMesh(nonIdx);
+  assert.ok(report.inconsistentNormalEdgeCount > 0);
+  assert.equal(report.isWatertight, false, 'mesh with inconsistent winding must not report watertight');
+  nonIdx.dispose();
+});
+
+test('serialization & units: rejects unaligned/mismatched buffers and formats GB cleanly', () => {
+  const validVertsB64 = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64');
+  const badNormalsB64 = Buffer.from(new Float32Array([0, 1, 0]).buffer).toString('base64');
+  assert.throws(() =>
+    deserializeProjectFromFile(
+      JSON.stringify({
+        magic: 'LOCAL_STL_STUDIO_PROJECT',
+        formatVersion: '1.0.0',
+        name: 'Bad Normals',
+        objects: [
+          {
+            id: 'x',
+            name: 'X',
+            type: 'cube',
+            geometry: { positionsB64: validVertsB64, normalsB64: badNormalsB64 },
+            position: { x: 0, y: 0, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            scale: { x: 1, y: 1, z: 1 },
+            material: { color: '#fff', metalness: 0, roughness: 1, opacity: 1 },
+            visible: true,
+            locked: false,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+    )
+  );
+  const unalignedB64 = Buffer.from(new Uint8Array([1, 2, 3, 4, 5]).buffer).toString('base64');
+  assert.throws(() =>
+    deserializeProjectFromFile(
+      JSON.stringify({
+        magic: 'LOCAL_STL_STUDIO_PROJECT',
+        formatVersion: '1.0.0',
+        name: 'Unaligned',
+        objects: [
+          {
+            id: 'x',
+            name: 'X',
+            type: 'cube',
+            geometry: { positionsB64: unalignedB64 },
+            position: { x: 0, y: 0, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            scale: { x: 1, y: 1, z: 1 },
+            material: { color: '#fff', metalness: 0, roughness: 1, opacity: 1 },
+            visible: true,
+            locked: false,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+    )
+  );
+
+  assert.equal(formatBytes(1024 * 1024 * 1024 * 10.25), '10.25 GB');
 });
